@@ -7,10 +7,10 @@ API routers — one module per resource.
 
 from fastapi import APIRouter
 
-from app.api.routers import agent_ws, artifacts, documents, formatting, journals, sessions
+from app.api.routers import agent_ws, artifacts, documents, formatting, journals, latex, sessions
 
 rest_router = APIRouter()
-for _module in (journals, documents, sessions, formatting, artifacts):
+for _module in (journals, documents, sessions, formatting, latex, artifacts):
     rest_router.include_router(_module.router)
 
 ws_router = agent_ws.router

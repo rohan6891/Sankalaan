@@ -14,13 +14,13 @@ from typing import Annotated
 from fastapi import Depends
 from starlette.requests import HTTPConnection
 
-from app.agent.formatting_agent import FormattingAgentService
-from app.compiler.engine import CompilationEngine
 from app.config import Settings
 from app.container import Container
 from app.db.base import BaseDatabaseRepository
 from app.documents import DocumentProcessor
+from app.formatting import DocumentConverter, DocumentRenderer, LatexCompiler
 from app.journals import JournalCatalog
+from app.services.formatting_pipeline import FormattingPipeline
 from app.storage.base import BaseArtifactStorage
 
 
@@ -43,14 +43,6 @@ def get_storage(container: ContainerDep) -> BaseArtifactStorage:
     return container.storage
 
 
-def get_formatting_agent(container: ContainerDep) -> FormattingAgentService:
-    return container.formatting_agent()
-
-
-def get_compiler(container: ContainerDep) -> CompilationEngine:
-    return container.compiler
-
-
 def get_journals(container: ContainerDep) -> JournalCatalog:
     return container.journals
 
@@ -59,10 +51,28 @@ def get_documents(container: ContainerDep) -> DocumentProcessor:
     return container.documents
 
 
+def get_renderer(container: ContainerDep) -> DocumentRenderer:
+    return container.renderer
+
+
+def get_compiler(container: ContainerDep) -> LatexCompiler:
+    return container.compiler
+
+
+def get_converter(container: ContainerDep) -> DocumentConverter:
+    return container.converter
+
+
+def get_pipeline(container: ContainerDep) -> FormattingPipeline:
+    return container.formatting_pipeline()
+
+
 SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 DbDep = Annotated[BaseDatabaseRepository, Depends(get_db)]
 StorageDep = Annotated[BaseArtifactStorage, Depends(get_storage)]
-AgentDep = Annotated[FormattingAgentService, Depends(get_formatting_agent)]
-CompilerDep = Annotated[CompilationEngine, Depends(get_compiler)]
 JournalsDep = Annotated[JournalCatalog, Depends(get_journals)]
 DocumentsDep = Annotated[DocumentProcessor, Depends(get_documents)]
+RendererDep = Annotated[DocumentRenderer, Depends(get_renderer)]
+CompilerDep = Annotated[LatexCompiler, Depends(get_compiler)]
+ConverterDep = Annotated[DocumentConverter, Depends(get_converter)]
+PipelineDep = Annotated[FormattingPipeline, Depends(get_pipeline)]

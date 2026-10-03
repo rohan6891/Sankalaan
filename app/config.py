@@ -116,12 +116,28 @@ class StorageSettings(BaseModel):
         return path if path.is_absolute() else BACKEND_DIR / path
 
 
-class CompilerSettings(BaseModel):
-    """LaTeX compilation backend."""
+class RenderingSettings(BaseModel):
+    """Document rendering (journal templates)."""
 
-    backend: Literal["local", "remote"] = "local"
-    remote_url: str = "http://localhost:8080/compile"
-    lualatex_path: str = "lualatex"
+    templates_dir: str = "app/formatting/rendering/latex/templates"  # relative → backend/
+
+    @property
+    def resolved_templates_dir(self) -> Path:
+        path = Path(self.templates_dir)
+        return path if path.is_absolute() else BACKEND_DIR / path
+
+
+class CompilerSettings(BaseModel):
+    """LaTeX compilation + DOCX conversion (both run in the same place)."""
+
+    # remote = the latex-compiler Docker service; local = TeX Live/pandoc on this machine
+    backend: Literal["local", "remote"] = "remote"
+    service_url: str = "http://localhost:8080"
+    # local backend only: TeX engine name (chosen per journal profile) → executable
+    engine_paths: dict[str, str] = Field(
+        default_factory=lambda: {"lualatex": "lualatex", "pdflatex": "pdflatex", "xelatex": "xelatex"}
+    )
+    pandoc_path: str = "pandoc"  # local backend only
     timeout_seconds: int = 60
     passes: int = 2
 
@@ -185,6 +201,7 @@ class Settings(BaseSettings):
     llm: LLMSettings = Field(default_factory=LLMSettings)
     database: DatabaseSettings = Field(default_factory=DatabaseSettings)
     storage: StorageSettings = Field(default_factory=StorageSettings)
+    rendering: RenderingSettings = Field(default_factory=RenderingSettings)
     compiler: CompilerSettings = Field(default_factory=CompilerSettings)
     journals: JournalSettings = Field(default_factory=JournalSettings)
     documents: DocumentSettings = Field(default_factory=DocumentSettings)

@@ -4,8 +4,8 @@ formatting_agent.py — Core Formatting Agent Service
 This service orchestrates the formatting pipeline:
 1. Receives raw text + journal guidelines
 2. Uses the abstracted LLM provider to generate a FormattingPlan
-3. Streams progress callbacks for real-time WebSocket updates
-4. Returns the structured plan for the compiler engine
+3. Reports progress through an optional callback
+4. Returns the structured analysis (layout itself is decided by the journal profile)
 
 The agent NEVER writes LaTeX directly — it only produces
 structured FormattingPlan objects via with_structured_output().
@@ -17,7 +17,7 @@ switching from Groq to OpenAI to Gemini is transparent.
 from __future__ import annotations
 
 import logging
-from typing import AsyncGenerator, Callable, Optional
+from typing import Callable, Optional
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -124,8 +124,7 @@ class FormattingAgentService:
         # Log the generated plan summary
         _emit(
             "complete",
-            f"Plan generated: {len(plan.sections)} sections, "
-            f"{len(plan.required_packages)} packages, "
+            f"Analysis complete: {len(plan.sections)} sections, "
             f"{len(plan.constraint_warnings)} warnings",
         )
 
@@ -134,47 +133,3 @@ class FormattingAgentService:
                 _emit("warning", f"⚠ {warning}")
 
         return plan
-
-    async def generate_plan_streaming(
-        self,
-        requirements: JournalRequirements,
-        raw_text: str,
-        user_instructions: str = "",
-    ) -> AsyncGenerator[tuple[str, str], None]:
-        """
-        Generator version that yields (event_type, message) tuples
-        for real-time WebSocket streaming.
-
-        Usage:
-            async for event_type, message in agent.generate_plan_streaming(...):
-                await websocket.send_json({"type": event_type, "message": message})
-        """
-        events: list[tuple[str, str]] = []
-
-        def _collect(event_type: str, message: str) -> None:
-            events.append((event_type, message))
-
-        # Yield initial status
-        yield ("thinking", f"Initializing {self.provider_info}...")
-        yield (
-            "thinking",
-            f"Loading {requirements.name} formatting requirements...",
-        )
-
-        try:
-            plan = await self.generate_formatting_plan(
-                requirements=requirements,
-                raw_text=raw_text,
-                user_instructions=user_instructions,
-                on_progress=_collect,
-            )
-
-            # Yield collected progress events
-            for event in events:
-                yield event
-
-            # Yield the final plan as a serialized event
-            yield ("plan_ready", plan.model_dump_json())
-
-        except Exception as e:
-            yield ("error", f"Agent failed: {str(e)}")

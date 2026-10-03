@@ -16,16 +16,17 @@ import logging
 from dataclasses import dataclass
 
 from app.agent.formatting_agent import FormattingAgentService
-from app.compiler.engine import CompilationEngine
-from app.compiler.factory import build_compilation_engine
 from app.config import Settings
 from app.db.base import BaseDatabaseRepository
 from app.db.factory import build_repository
 from app.documents import DocumentProcessor
 from app.documents.factory import build_document_processor
+from app.formatting import DocumentConverter, DocumentRenderer, LatexCompiler
+from app.formatting.factory import build_compiler, build_converter, build_renderer
 from app.journals import JournalCatalog
 from app.journals.factory import build_journal_catalog
 from app.llm import AbstractLLMProvider, build_llm_provider
+from app.services.formatting_pipeline import FormattingPipeline
 from app.storage.base import BaseArtifactStorage
 from app.storage.factory import build_storage
 
@@ -40,42 +41,53 @@ class Container:
     storage: BaseArtifactStorage
     repository: BaseDatabaseRepository
     llm_provider: AbstractLLMProvider
-    compiler: CompilationEngine
     journals: JournalCatalog
     documents: DocumentProcessor
+    renderer: DocumentRenderer
+    compiler: LatexCompiler
+    converter: DocumentConverter
 
     @classmethod
     async def build(cls, settings: Settings) -> "Container":
         """Build every component from configuration and open connections."""
-        storage = build_storage(settings)
-        repository = build_repository(settings)
         llm_provider = build_llm_provider(settings)
-        compiler = build_compilation_engine(settings, storage)
-        journals = build_journal_catalog(settings)
-        documents = build_document_processor(settings, llm_provider)
-
-        await repository.initialize()
+        container = cls(
+            settings=settings,
+            storage=build_storage(settings),
+            repository=build_repository(settings),
+            llm_provider=llm_provider,
+            journals=build_journal_catalog(settings),
+            documents=build_document_processor(settings, llm_provider),
+            renderer=build_renderer(settings),
+            compiler=build_compiler(settings),
+            converter=build_converter(settings),
+        )
+        await container.repository.initialize()
         logger.info(
             "Container ready: storage=%s db=%s llm=%s compiler=%s journals=%d",
             settings.storage.backend,
             settings.database.backend,
             llm_provider.describe(),
             settings.compiler.backend,
-            len(journals.list_journals()),
+            len(container.journals.list_journals()),
         )
-        return cls(
-            settings=settings,
-            storage=storage,
-            repository=repository,
-            llm_provider=llm_provider,
-            compiler=compiler,
-            journals=journals,
-            documents=documents,
-        )
+        return container
 
     def formatting_agent(self) -> FormattingAgentService:
         """A Formatting Agent bound to the configured LLM provider."""
         return FormattingAgentService(llm_provider=self.llm_provider)
+
+    def formatting_pipeline(self) -> FormattingPipeline:
+        return FormattingPipeline(
+            repository=self.repository,
+            storage=self.storage,
+            output_bucket=self.settings.storage.buckets.outputs,
+            journals=self.journals,
+            documents=self.documents,
+            agent=self.formatting_agent(),
+            renderer=self.renderer,
+            compiler=self.compiler,
+        )
 
     async def aclose(self) -> None:
         """Release external resources (DB pools, ...)."""

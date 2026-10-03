@@ -8,7 +8,7 @@ default_article_type: research
 
 requirements:
   template:
-    packages: [amsmath, amssymb, graphicx, booktabs, hyperref, setspace]
+    packages: [lmodern, amsmath, amssymb, graphicx, booktabs, hyperref]
   layout:
     font_size_pt: 12
     line_spacing: 1.5

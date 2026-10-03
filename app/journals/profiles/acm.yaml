@@ -10,6 +10,7 @@ default_article_type: conference
 requirements:
   template:
     template: acm.tex.j2
+    engine: pdflatex  # ACM's recommended engine; acmart's Libertine OTF fonts fail under LuaLaTeX
     document_class: acmart
     class_options: [sigconf]
     packages: [booktabs]

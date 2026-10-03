@@ -35,58 +35,24 @@ class SectionPlan(BaseModel):
 
 class FormattingPlan(BaseModel):
     """
-    The structured output from the LLM agent. This is the
-    'blueprint' that the deterministic compiler uses to
-    generate the final LaTeX document. The LLM never directly
-    writes LaTeX — it produces this typed plan instead.
+    The LLM agent's structured analysis of a manuscript against the
+    journal requirements. Layout decisions (class, packages, fonts,
+    margins) are NOT here — they come from the journal profile and are
+    applied by the deterministic renderer.
     """
 
-    document_title: str = Field(
-        ..., description="Title of the document"
-    )
-    authors: list[str] = Field(
-        default_factory=list,
-        description="List of author names",
-    )
-    affiliations: list[str] = Field(
-        default_factory=list,
-        description="List of institutional affiliations",
-    )
-    target_document_class: str = Field(
-        default="article",
-        description="LaTeX document class to use",
-    )
-    required_packages: list[str] = Field(
-        default_factory=list,
-        description="LaTeX packages to include (e.g., ['amsmath', 'graphicx', 'hyperref'])",
-    )
-    font_config: str = Field(
-        default="",
-        description="Font configuration commands (e.g., '\\usepackage{times}')",
-    )
-    geometry: str = Field(
-        default="margin=1in",
-        description="Page geometry specification",
-    )
-    bibliography_style: str = Field(
-        default="plain",
-        description="Bibliography style (e.g., 'IEEEtran', 'plain', 'apa')",
-    )
+    document_title: str = Field(..., description="Title of the document")
     sections: list[SectionPlan] = Field(
         default_factory=list,
-        description="Ordered list of document sections",
+        description="Ordered list of document sections as the agent understands them",
     )
     keywords: list[str] = Field(
         default_factory=list,
         description="Short academic keywords for the document metadata",
     )
-    formatting_notes: str = Field(
-        default="",
-        description="Additional formatting instructions for the compiler",
-    )
     constraint_warnings: list[str] = Field(
         default_factory=list,
-        description="Warnings about conflicts between user text and journal guidelines",
+        description="Conflicts between the manuscript/user instructions and the journal requirements",
     )
 
 
@@ -116,38 +82,4 @@ class CompilationResult(BaseModel):
     page_count: Optional[int] = Field(
         default=None,
         description="Number of pages in the compiled PDF",
-    )
-
-
-# ── API Request / Response Models ───────────────────────────
-
-
-class FormattingRequest(BaseModel):
-    """Incoming request to the /api/format endpoint."""
-
-    session_id: str = Field(..., description="Active workspace session ID")
-    raw_text: str = Field(..., description="Raw manuscript text to format")
-    journal_id: Optional[str] = Field(
-        default=None,
-        description="Journal profile id; defaults to the session's journal",
-    )
-    article_type: Optional[str] = Field(
-        default=None,
-        description="Article type; defaults to the session's article type",
-    )
-    user_instructions: str = Field(
-        default="",
-        description="Optional natural language instructions from the user",
-    )
-
-
-class FormattingResponse(BaseModel):
-    """Response from the formatting pipeline."""
-
-    session_id: str
-    plan: FormattingPlan
-    compilation: CompilationResult
-    latex_source: str = Field(
-        default="",
-        description="The generated LaTeX source code",
     )

@@ -14,7 +14,7 @@ def test_defaults_without_env(make_settings):
     assert s.app.ws_prefix == "/ws"
     assert s.database.backend == "memory"
     assert s.storage.backend == "local"
-    assert s.compiler.backend == "local"
+    assert s.compiler.backend == "remote"
     assert s.storage.buckets.outputs == "outputs"
     # secrets have no defaults
     assert s.groq_api_key is None
@@ -25,14 +25,14 @@ def test_nested_overrides_from_env(make_settings):
     s = make_settings(
         LLM__PROVIDER="openai",
         LLM__MODELS__OPENAI="gpt-4.1",
-        COMPILER__BACKEND="remote",
+        COMPILER__BACKEND="local",
         COMPILER__TIMEOUT_SECONDS="90",
         STORAGE__BUCKETS__OUTPUTS="out-test",
         APP__CORS_ORIGINS='["https://example.org"]',
     )
     assert s.llm.provider == "openai"
     assert s.llm_model() == "gpt-4.1"
-    assert s.compiler.backend == "remote"
+    assert s.compiler.backend == "local"
     assert s.compiler.timeout_seconds == 90
     assert s.storage.buckets.outputs == "out-test"
     assert s.app.cors_origins == ["https://example.org"]

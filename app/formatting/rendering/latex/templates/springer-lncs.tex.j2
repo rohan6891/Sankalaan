@@ -1,0 +1,23 @@
+<#  springer-lncs.tex.j2 — llncs: \inst{} links authors to \institute entries; keywords inside the abstract. #>
+<% extends "_base.tex.j2" %>
+
+<% block frontmatter %>
+\title{<< title >>}
+<% if not anonymous and authors %>
+\author{<% for author in authors %><< author.name >><% if author.affiliation_index %>\inst{<< author.affiliation_index >>}<% endif %><% if not loop.last %> \and <% endif %><% endfor %>}
+<% if affiliations %>
+\institute{<< affiliations | join(' \\and ') >>}
+<% endif %>
+<% endif %>
+\maketitle
+<% if abstract or keywords %>
+
+\begin{abstract}
+<< abstract >>
+<% if keywords %>
+
+\keywords{<< keywords | join(' \\and ') >>}
+<% endif %>
+\end{abstract}
+<% endif %>
+<% endblock %>

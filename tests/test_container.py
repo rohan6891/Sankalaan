@@ -5,7 +5,6 @@ from fastapi.testclient import TestClient
 
 from app.container import Container
 from app.main import create_app
-from app.schemas.formatting import FormattingPlan
 from app.storage.local_storage import LocalArtifactStorage
 
 
@@ -23,11 +22,8 @@ async def test_container_builds_without_fastapi(app_settings):
     container = await Container.build(app_settings)
     try:
         assert isinstance(container.storage, LocalArtifactStorage)
-        assert container.compiler.output_bucket == app_settings.storage.buckets.outputs
         assert container.formatting_agent().provider_info == "Groq (openai/gpt-oss-120b)"
-        # compiler is fully constructed (renders LaTeX without a TeX install)
-        latex = container.compiler.generate_latex(FormattingPlan(document_title="T"), "body")
-        assert latex.startswith(r"\documentclass")
+        assert container.formatting_pipeline() is not None
     finally:
         await container.aclose()
 

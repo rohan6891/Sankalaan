@@ -15,6 +15,12 @@ from app.documents.errors import (
     ExtractionError,
     UnsupportedFormatError,
 )
+from app.formatting.errors import (
+    CompilerUnavailableError,
+    ConversionError,
+    FormattingError,
+    TemplateNotFoundError,
+)
 from app.journals.errors import (
     ArticleTypeNotFoundError,
     InvalidRequirementsError,
@@ -22,7 +28,7 @@ from app.journals.errors import (
     JournalNotFoundError,
 )
 
-_DOMAIN_ERRORS: tuple[type[Exception], ...] = (JournalError, DocumentError)
+_DOMAIN_ERRORS: tuple[type[Exception], ...] = (JournalError, DocumentError, FormattingError)
 
 _STATUS_CODES: dict[type[Exception], int] = {
     JournalNotFoundError: 404,
@@ -31,6 +37,9 @@ _STATUS_CODES: dict[type[Exception], int] = {
     UnsupportedFormatError: 415,
     DocumentTooLargeError: 413,
     ExtractionError: 422,
+    TemplateNotFoundError: 500,
+    CompilerUnavailableError: 503,
+    ConversionError: 502,
 }
 
 

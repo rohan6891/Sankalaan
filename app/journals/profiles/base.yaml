@@ -14,6 +14,7 @@ selectable: false
 requirements:
   template:
     template: article.tex.j2
+    engine: lualatex
     document_class: article
     class_options: []
     packages: [amsmath, amssymb, graphicx, booktabs, hyperref]
@@ -63,6 +64,17 @@ requirements:
       Discussion: [Results and Discussion, Analysis]
       Conclusion: [Conclusions, Conclusion and Future Work, Conclusions and Future Work, Summary and Conclusion, Concluding Remarks]
       References: [Bibliography, Works Cited, Literature Cited]
+    unnumbered_sections:
+      - Acknowledgements
+      - Acknowledgments
+      - Acknowledgement
+      - Acknowledgment
+      - Declarations
+      - Funding
+      - Data Availability
+      - Competing Interests
+      - Conflict of Interest
+      - Author Contributions
 
   limits:
     max_pages: null

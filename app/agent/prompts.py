@@ -19,11 +19,10 @@ FORMATTING_SYSTEM_PROMPT = """You are an expert academic document formatting ass
    - Structural gaps (missing required sections or front matter)
    - Constraint violations (abstract too long, wrong citation style, etc.)
    - Formatting adjustments needed
-4. Produce a FormattingPlan that the deterministic compiler will use to generate the document.
+4. Produce a FormattingPlan: your structured analysis. Layout (class, packages, fonts) is applied automatically from the journal profile.
 
 ## Critical Rules
 - You NEVER write LaTeX code directly. You produce a structured plan only.
-- Use exactly the document class and packages given in the journal requirements.
 - You MUST identify contradictions between the user's text or instructions and the journal requirements. List them in `constraint_warnings`.
 - The `sections` list must preserve the logical order of the user's manuscript.
 - If the text lacks required sections, add them to the plan with `content_summary` noting they need to be written.

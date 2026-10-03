@@ -1,0 +1,36 @@
+<#  acm.tex.j2 — acmart: abstract & keywords precede \maketitle; anonymous review via class options. #>
+<% extends "_base.tex.j2" %>
+
+<% block documentclass %>
+<% set review = ['review', 'anonymous'] if anonymous else [] %>
+\documentclass[<< (class_options + review) | join(',') >>]{<< document_class >>}
+<% endblock %>
+
+<% block preamble %>
+\setcopyright{none}
+\settopmatter{printacmref=false}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+<% endblock %>
+
+<% block frontmatter %>
+\title{<< title >>}
+<#  acmart attaches \affiliation to the preceding \author; country is required by the class. #>
+<% for author in authors %>
+\author{<< author.name >>}
+<% for affiliation in affiliation_parts %>
+\affiliation{\institution{<< affiliation.institution >>}<% if affiliation.country %>\country{<< affiliation.country >>}<% endif %>}
+<% endfor %>
+<% endfor %>
+<% if abstract %>
+
+\begin{abstract}
+<< abstract >>
+\end{abstract}
+<% endif %>
+<% if keywords %>
+
+\keywords{<< keywords | join(', ') >>}
+<% endif %>
+
+\maketitle
+<% endblock %>

@@ -23,13 +23,18 @@ app/
 │   ├── extraction/  #   one extractor per format (txt, md, tex, docx, pdf) + registry
 │   ├── structuring/ #   section detectors (rules / LLM anchors / auto) + assembler
 │   └── processor.py #   facade: process_file / process_text → StructuredDocument
+├── formatting/      # Formatting TOOLS (deterministic, no LLM)
+│   ├── rendering/   #   Manuscript + JournalRequirements → LaTeX (Jinja templates per class)
+│   ├── compilation/ #   LaTeX → PDF + structured diagnostics (local TeX / Docker service)
+│   └── conversion/  #   LaTeX → DOCX (pandoc)
 ├── agent/           # Formatting Agent (reasoning)
-├── compiler/        # LaTeX rendering + compilation (tool)  — factory.py picks backend
+├── services/        # Application services: one use case each (formatting_pipeline.py)
 ├── storage/         # Artifact storage (local / MinIO)      — factory.py picks backend
 ├── db/              # Session repository (memory / Postgres) — factory.py picks backend
 ├── schemas/         # Pydantic contracts between components
 └── api/             # HTTP + WebSocket adapters (thin; no wiring, no globals)
-    ├── routers/     #   one module per resource: journals, sessions, formatting, artifacts, agent_ws
+    ├── routers/     #   one module per resource: journals, documents, sessions, formatting,
+    │                #   latex (render/compile/docx tools), artifacts, agent_ws
     └── errors.py    #   domain exceptions → HTTP status codes
 tests/               # pytest suite, mirrors app/ (fixtures/ holds sample manuscripts)
 ```
@@ -45,6 +50,8 @@ tests/               # pytest suite, mirrors app/ (fixtures/ holds sample manusc
   implement the interface + add one entry to that package's `factory.py`.
   New journal = add one YAML layer under `journals/profiles/` (no code).
   New upload format = implement `DocumentExtractor` + add it to `extraction/registry.py`.
+  New journal class = add a template extending `_base.tex.j2` + reference it (and its
+  `engine`) from a profile.
 - **LLMs locate, code slices.** Where an LLM helps (e.g. finding sections in messy
   text) it returns verbatim anchors only; deterministic code cuts the source text,
   so the author's content is never paraphrased or lost.
@@ -64,4 +71,6 @@ tests/               # pytest suite, mirrors app/ (fixtures/ holds sample manusc
 python -m venv venv && ./venv/Scripts/pip install -r requirements-dev.txt
 ./venv/Scripts/python -m uvicorn app.main:app --reload
 ./venv/Scripts/python -m pytest -v
+# real PDF compilation against the latex-compiler service (skipped if unreachable)
+LATEX_SERVICE_URL=http://localhost:8080 ./venv/Scripts/python -m pytest -m integration
 ```

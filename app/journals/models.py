@@ -22,6 +22,9 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 
+TexEngine = Literal["lualatex", "pdflatex", "xelatex"]
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -35,6 +38,7 @@ class TemplateRules(_Strict):
     """How the document is rendered (consumed by the formatting tool)."""
 
     template: str = Field(description="Renderer template id, e.g. 'ieee.tex.j2'")
+    engine: TexEngine = Field(description="TeX engine the document class is compiled with")
     document_class: str
     class_options: list[str]
     packages: list[str]
@@ -97,6 +101,9 @@ class StructureRules(_Strict):
     max_heading_depth: Literal[1, 2, 3, 4]
     section_aliases: dict[str, list[str]] = Field(
         description="Canonical section name → accepted alternative headings"
+    )
+    unnumbered_sections: list[str] = Field(
+        description="Headings rendered without a number (e.g. Acknowledgements)"
     )
 
     def matches(self, canonical: str, heading: str) -> bool:
