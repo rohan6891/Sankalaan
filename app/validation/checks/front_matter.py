@@ -9,7 +9,9 @@ from app.validation.checks.base import FormattingCheck, describe_range, within
 from app.validation.models import CheckCategory, Finding
 from app.validation.subject import ValidationContext
 
-_BULLETS = re.compile(r"\s*(?:\n|•|·|^\s*[-*]\s+)\s*", re.MULTILINE)
+# one highlight per line / bullet / LaTeX \item (split BEFORE stripping markup, which joins lines)
+_BULLETS = re.compile(r"\s*(?:\n|•|·|\\item\b|^\s*[-*]\s+)\s*", re.MULTILINE)
+_LIST_ENV = re.compile(r"\\(?:begin|end)\{(?:itemize|enumerate|highlights)\}")
 
 
 class TitleCheck(FormattingCheck):
@@ -126,7 +128,7 @@ class HighlightsCheck(FormattingCheck):
                 f"{describe_range(rules.min_count, rules.max_count, 'bullet points')}{limit}.",
                 code="missing",
             )]
-        items = [i.strip() for i in _BULLETS.split(ctx.plain(section.content)) if i.strip()]
+        items = [item for item in (ctx.plain(part).strip() for part in _BULLETS.split(_LIST_ENV.sub("", section.content))) if item]
         findings = []
         if not within(len(items), rules.min_count, rules.max_count):
             findings.append(self.fail("Wrong number of highlights.", "Adjust the highlight bullets.", code="count",

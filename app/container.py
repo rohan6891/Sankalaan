@@ -85,6 +85,8 @@ class Container:
                 max_sessions_listed=settings.workspace.max_sessions_listed,
                 default_session_title=settings.workspace.default_session_title,
             )
+            await workspace.runs.recover_interrupted()
+            resources.push_async_callback(workspace.aclose)  # before the DB closes (LIFO)
         except BaseException:
             await resources.aclose()
             raise

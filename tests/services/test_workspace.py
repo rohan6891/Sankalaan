@@ -1,5 +1,7 @@
 """Workspace services end to end (fake agent/compiler/converter, memory + local storage)."""
 
+import asyncio
+
 import pytest
 
 from app.db.models import MessageRole, SessionStatus, VersionKind
@@ -7,6 +9,7 @@ from app.services.errors import (
     ArtifactNotFoundError,
     NoDocumentError,
     NotAwaitingInputError,
+    RunInProgressError,
     SessionNotFoundError,
     VersionNotFoundError,
 )
@@ -15,14 +18,20 @@ from tests.samples import PAPER
 from tests.stubs import FakeCompiler, FakeConverter
 
 
-async def _drain(stream):
-    return [e async for e in stream]
+async def _run(ws, session_id, **options):
+    await ws.runs.start(session_id, **options)
+    return await ws.runs.wait(session_id)
+
+
+async def _answer(ws, session_id, answers):
+    await ws.runs.answer(session_id, answers)
+    return await ws.runs.wait(session_id)
 
 
 async def _formatted(ws, journal="generic"):
     session = await ws.sessions.create(journal_id=journal)
     original, _ = await ws.intake.add_text(session.id, PAPER)
-    await _drain(ws.runs.start(session.id))
+    await _run(ws, session.id)
     return session, original, (await ws.versions.list(session.id))[-1]
 
 
@@ -58,13 +67,13 @@ async def test_questions_pause_the_session_until_answered(make_workspace):
     ws = make_workspace()
     session = await ws.sessions.create(journal_id="elsevier")
     await ws.intake.add_text(session.id, PAPER)
-    events = await _drain(ws.runs.start(session.id))
+    events = await _run(ws, session.id)
     assert events[-1].type == "questions"
     assert (await ws.sessions.get(session.id)).status == SessionStatus.AWAITING_INPUT
     questions = await ws.runs.pending_questions(session.id)
     assert any(q.id == "front_matter.highlights:highlights" for q in questions)
 
-    events = await _drain(ws.runs.answer(session.id, {q.id: "Not applicable." for q in questions}))
+    events = await _answer(ws, session.id, {q.id: "Not applicable." for q in questions})
     assert events[-1].type == "done"
     assert (await ws.sessions.get(session.id)).status == SessionStatus.COMPLETED
     assert await ws.runs.pending_questions(session.id) == []
@@ -74,7 +83,7 @@ async def test_switching_journal_in_a_run(make_workspace):
     ws = make_workspace()
     session = await ws.sessions.create(journal_id="generic")
     await ws.intake.add_text(session.id, PAPER)
-    await _drain(ws.runs.start(session.id, journal_id="ieee"))
+    await _run(ws, session.id, journal_id="ieee")
     session = await ws.sessions.get(session.id)
     assert (session.journal_id, session.article_type) == ("ieee", "journal")
     assert (await ws.versions.list(session.id))[-1].journal_id == "ieee"
@@ -84,8 +93,80 @@ async def test_a_crashing_run_marks_the_session_failed(make_workspace):
     ws = make_workspace(compiler=FakeCompiler(crash=True))
     session = await ws.sessions.create()
     await ws.intake.add_text(session.id, PAPER)
-    events = await _drain(ws.runs.start(session.id))
+    events = await _run(ws, session.id)
     assert events[-1].type == "error" and "compiler exploded" in events[-1].message
+    session = await ws.sessions.get(session.id)
+    assert (session.status, session.active_run_id) == (SessionStatus.FAILED, None)
+
+
+# ── runs live in the background ───────────────────────────────
+
+async def _held_run(make_workspace):
+    """A run paused at its first compile, with one event subscriber attached."""
+    gate = asyncio.Event()
+    ws = make_workspace(compiler=FakeCompiler(gate=gate))
+    session = await ws.sessions.create()
+    await ws.intake.add_text(session.id, PAPER)
+    await ws.runs.start(session.id)
+    subscriber = ws.runs.events(session.id)
+    first = await asyncio.wait_for(anext(subscriber), 1)
+    return ws, session, gate, subscriber, first
+
+
+async def test_a_run_outlives_its_subscriber(make_workspace):
+    ws, session, gate, subscriber, first = await _held_run(make_workspace)
+    assert first.type == "status"
+    await subscriber.aclose()  # the client went away (reload, closed tab)
+    gate.set()
+    events = await ws.runs.wait(session.id)
+    assert [e.type for e in events][-2:] == ["version", "done"]
+    assert (await ws.sessions.get(session.id)).status == SessionStatus.COMPLETED
+
+
+async def test_a_late_subscriber_catches_up_on_the_run_in_progress(make_workspace):
+    ws, session, gate, subscriber, first = await _held_run(make_workspace)
+    late = ws.runs.events(session.id)
+    assert (await asyncio.wait_for(anext(late), 1)) == first
+    gate.set()
+    await ws.runs.wait(session.id)
+    for stream in (subscriber, late):
+        await stream.aclose()
+
+
+async def test_one_run_at_a_time(make_workspace):
+    ws, session, gate, subscriber, _ = await _held_run(make_workspace)
+    with pytest.raises(RunInProgressError):
+        await ws.runs.start(session.id)
+    gate.set()
+    await ws.runs.wait(session.id)
+    await subscriber.aclose()
+
+
+async def test_shutdown_marks_the_run_interrupted(make_workspace):
+    ws, session, _, subscriber, _ = await _held_run(make_workspace)
+    await ws.aclose()
+    while (event := await asyncio.wait_for(anext(subscriber), 1)).type == "status":
+        pass
+    assert event.type == "error" and "interrupted" in event.message
+    session = await ws.sessions.get(session.id)
+    assert (session.status, session.active_run_id) == (SessionStatus.FAILED, None)
+    assert (await ws.sessions.messages(session.id))[-1].data["error"] is True
+    await subscriber.aclose()
+
+
+async def test_deleting_a_session_stops_its_run(make_workspace):
+    ws, session, _, subscriber, _ = await _held_run(make_workspace)
+    await ws.delete_session(session.id)
+    with pytest.raises(SessionNotFoundError):
+        await ws.sessions.get(session.id)
+    await subscriber.aclose()
+
+
+async def test_runs_left_running_by_a_restart_are_marked_interrupted(make_workspace):
+    ws = make_workspace()
+    session = await ws.sessions.create()
+    await ws.sessions.update(session.id, status=SessionStatus.RUNNING, active_run_id="lost")
+    await ws.runs.recover_interrupted()
     session = await ws.sessions.get(session.id)
     assert (session.status, session.active_run_id) == (SessionStatus.FAILED, None)
 
@@ -124,6 +205,17 @@ async def test_recompiling_edits_creates_an_edited_version(make_workspace):
     assert (await ws.sessions.get(session.id)).current_version_id == result.version.id
 
 
+async def test_edits_become_the_papers_content(make_workspace):
+    """Validation sees what the user added, and the next agent run builds on it."""
+    ws = make_workspace()
+    session, _, formatted = await _formatted(ws)
+    tex = (await ws.versions.file(session.id, formatted.id, TEX)).data.decode()
+    edited = tex.replace(r"\end{document}", "\\section*{Funding}\nNot applicable.\n\n\\end{document}")
+    result = await ws.versions.recompile(session.id, edited)
+    manuscript = await ws.versions.manuscript(session.id, result.version.id)
+    assert manuscript.sections[-1].heading == "Funding" and manuscript.title == "Edge Caching for Video"
+
+
 async def test_versions_are_scoped_to_their_session(make_workspace):
     ws = make_workspace()
     session, _, formatted = await _formatted(ws)
@@ -152,8 +244,8 @@ async def test_guard_rails(make_workspace):
         await ws.sessions.get("missing")
     session = await ws.sessions.create()
     with pytest.raises(NoDocumentError):
-        await _drain(ws.runs.start(session.id))
+        await ws.runs.start(session.id)
     with pytest.raises(NotAwaitingInputError):
-        await _drain(ws.runs.answer(session.id, {}))
+        await ws.runs.answer(session.id, {})
     with pytest.raises(NoDocumentError):
         await ws.versions.recompile(session.id, r"\documentclass{article}")

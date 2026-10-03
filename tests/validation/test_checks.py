@@ -120,6 +120,16 @@ def test_elsevier_highlights(make_ctx, manuscript):
     assert finding.actual == "90 characters"
 
 
+@pytest.mark.parametrize("content", [
+    "Edge caching cuts \\emph{latency}.\n\nWorks for video.\n\nCheap to deploy.",  # one paragraph each
+    "\\begin{itemize}\n\\item Edge caching cuts latency\n\\item Works for video\n\\item Cheap to deploy\n\\end{itemize}",
+])
+def test_latex_highlights_are_counted_per_item(make_ctx, manuscript, content):
+    highlights = Section(heading="Highlights", source_heading="Highlights", content=content)
+    ctx = make_ctx("elsevier", content_format="latex", sections=[highlights, *manuscript.sections])
+    assert [f.message for f in HighlightsCheck().run(ctx)] == ["3 highlights."]
+
+
 def test_acm_ccs_concepts(make_ctx, manuscript):
     assert failures(SubjectClassificationCheck(), make_ctx("acm"))
     ccs = Section(heading="CCS Concepts", source_heading="CCS Concepts", content="Networks → Caching")

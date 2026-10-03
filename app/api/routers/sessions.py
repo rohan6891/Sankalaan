@@ -61,7 +61,7 @@ async def update_session(session_id: str, request: UpdateSession, workspace: Wor
 
 @router.delete("/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_session(session_id: str, workspace: WorkspaceDep) -> Response:
-    await workspace.sessions.delete(session_id)
+    await workspace.delete_session(session_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

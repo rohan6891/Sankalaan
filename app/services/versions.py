@@ -4,25 +4,33 @@ versions.py — Reading, exporting and editing document versions
     read      a version's files (PDF, .tex, original upload, report, manuscript)
     export    DOCX converted from the version's LaTeX
     edit      recompile hand-edited LaTeX → new EDITED version (validated)
+
+An edited version's content is read back from its LaTeX, so validation
+sees the edits and a later agent run builds on them instead of the
+previous version's content.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Optional
 
 from app.db.models import DocumentVersion, MessageRole, Session, VersionKind
-from app.documents import Manuscript
+from app.documents import DocumentProcessor, Manuscript
+from app.documents.errors import DocumentError
 from app.formatting import CompileResult, DocumentConverter, LatexCompiler
-from app.journals import JournalCatalog
+from app.journals import JournalCatalog, JournalRequirements
 from app.services.chat import ChatLog
 from app.services.errors import ArtifactNotFoundError, NoDocumentError, VersionNotFoundError
 from app.services.runs import report_summary
 from app.services.sessions import SessionService
 from app.validation import FormattingValidator, ValidationReport, ValidationSubject
 from app.versions import MEDIA_TYPES, PDF, TEX, VersionFile, VersionStore
+
+logger = logging.getLogger(__name__)
 
 DOCX = "docx"
 
@@ -51,6 +59,7 @@ class VersionService:
         sessions: SessionService,
         versions: VersionStore,
         journals: JournalCatalog,
+        documents: DocumentProcessor,
         compiler: LatexCompiler,
         validator: FormattingValidator,
         converter: DocumentConverter,
@@ -58,6 +67,7 @@ class VersionService:
     ) -> None:
         self._sessions = sessions
         self._versions = versions
+        self._documents = documents
         self._journals = journals
         self._compiler = compiler
         self._validator = validator
@@ -111,7 +121,7 @@ class VersionService:
         session = await self._sessions.get(session_id)
         base = await self._base(session, base_version_id)
         requirements = self._journals.resolve(base.journal_id, base.article_type)
-        manuscript = await self._versions.read_manuscript(base)
+        manuscript = await self._read_back(latex_source, requirements, base)
         result = await self._compiler.compile(latex_source, requirements.template.engine)
         report = self._validator.validate(ValidationSubject(manuscript, requirements, latex_source, result))
 
@@ -126,6 +136,14 @@ class VersionService:
         await self._chat.say(session_id, MessageRole.EVENT, f"Recompiled your edits as version {version.number}: {result.summary}",
                              version_id=version.id, validation=report_summary(report))
         return RecompileResult(version, result, report.model_copy(update={"version_id": version.id}))
+
+    async def _read_back(self, latex_source: str, requirements: JournalRequirements, base: DocumentVersion) -> Manuscript:
+        """The edited LaTeX is now the paper: its content, read back from the source."""
+        try:
+            return (await self._documents.process_latex(latex_source, requirements.structure)).manuscript
+        except DocumentError:
+            logger.warning("Edited LaTeX could not be read back; keeping version %s's content", base.number, exc_info=True)
+            return await self._versions.read_manuscript(base)
 
     async def _base(self, session: Session, base_version_id: Optional[str]) -> DocumentVersion:
         if base_version_id:

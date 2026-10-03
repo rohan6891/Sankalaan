@@ -4,7 +4,8 @@ latex.py — LaTeX source extractor
 Structure comes from the markup itself (exact hints); the body is kept
 as LaTeX (content_format='latex') so math, \\cite, figures, ... survive.
 Supports the common front-matter styles of article / IEEEtran / acmart /
-llncs / elsarticle.
+llncs / elsarticle / sn-jnl — including everything our own templates emit,
+so an edited formatted paper reads back to the same manuscript.
 """
 
 from __future__ import annotations
@@ -17,14 +18,21 @@ from app.documents.models import BlockKind, ExtractedDocument, SourceFormat
 
 _COMMENT = re.compile(r"(?<!\\)%.*$", re.MULTILINE)
 _SECTION_LEVELS = {"section": 1, "subsection": 2, "subsubsection": 3}
-_FRONT_ENVS = {"abstract": "Abstract", "keywords": "Keywords", "IEEEkeywords": "Index Terms"}
+_FRONT_ENVS = {"abstract": "Abstract", "keywords": "Keywords", "keyword": "Keywords", "IEEEkeywords": "Index Terms"}
+_AFFILIATION_COMMANDS = ("affiliation", "affil", "institute", "address")
+# acmart's structured affiliation parts
+_AFFILIATION_PARTS = re.compile(r"\\(?:position|department|institution|streetaddress|city|state|postcode|country)(?=\{)")
+# layout-only commands and environments: no content
+_LAYOUT = re.compile(r"\\(?:linenumbers|IEEEpeerreviewmaketitle|noindent)\b|\\(?:begin|end)\{frontmatter\}")
+# a bold label opening the keywords paragraph (article style)
+_KEYWORDS_LABEL = re.compile(r"\\textbf\{\s*(?:Keywords|Key words|Index Terms)\s*[:.]?\s*\}\s*[:.]?\s*")
 
 _MARKER = re.compile(
     r"\\(?P<sec>section|subsection|subsubsection)\*?\s*(?:\[[^\]]*\])?\s*(?=\{)"
-    r"|\\begin\{(?P<env>abstract|keywords|IEEEkeywords|thebibliography)\}(?:\{[^}]*\})?"
-    r"|\\end\{(?:abstract|keywords|IEEEkeywords|thebibliography)\}"
+    r"|\\begin\{(?P<env>abstract|keywords?|IEEEkeywords|thebibliography)\}(?:\{[^}]*\})?"
+    r"|\\end\{(?:abstract|keywords?|IEEEkeywords|thebibliography)\}"
     r"|\\bibitem(?:\[[^\]]*\])?\{[^}]*\}"
-    r"|\\keywords\s*(?=\{)"
+    r"|\\(?P<cmd>keywords|abstract)\s*(?=\{)"
     r"|\\maketitle"
 )
 _INLINE_CMD = re.compile(r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?\{([^{}]*)\}")
@@ -70,10 +78,27 @@ def _find_command_args(source: str, command: str) -> list[str]:
     return args
 
 
+def _affiliation(block: str) -> str:
+    """One affiliation as plain text: \\institution{X}\\country{Y} or organization={X}, country={Y} → 'X, Y'."""
+    if _AFFILIATION_PARTS.search(block):  # acmart
+        parts = [read_braced(block, match.end())[0] for match in _AFFILIATION_PARTS.finditer(block)]
+        return ", ".join(text for text in map(plain, parts) if text)
+    if re.match(r"\s*[a-zA-Z]+\s*=\s*\{", block):  # elsarticle key=value
+        values, cursor = [], 0
+        for match in re.finditer(r"[a-zA-Z]+\s*=\s*(?=\{)", block):
+            if match.start() >= cursor:
+                value, cursor = read_braced(block, match.end())
+                values.append(plain(value))
+        return ", ".join(value for value in values if value)
+    return plain(block)
+
+
 def _authors_and_affiliations(source: str) -> tuple[list[str], list[str]]:
     authors: list[str] = []
     affiliations: list[str] = []
     for block in _find_command_args(source, "author"):
+        for thanks in _find_command_args(block, "thanks"):  # IEEE journal style: affiliations in a footnote
+            affiliations += [plain(part) for part in thanks.split(";")]
         if "\\IEEEauthorblockN" in block:
             authors += [plain(a) for a in _find_command_args(block, "IEEEauthorblockN")]
             affiliations += [plain(a) for a in _find_command_args(block, "IEEEauthorblockA")]
@@ -84,9 +109,9 @@ def _authors_and_affiliations(source: str) -> tuple[list[str], list[str]]:
             if lines:
                 authors.append(lines[0])
                 affiliations += lines[1:]
-    for command in ("affiliation", "institute", "address"):
+    for command in _AFFILIATION_COMMANDS:
         for block in _find_command_args(source, command):
-            affiliations += [plain(p) for p in re.split(r"\\and\b", block) if plain(p)]
+            affiliations += [_affiliation(part) for part in re.split(r"\\and\b", block)]
     return [a for a in authors if a], list(dict.fromkeys(a for a in affiliations if a))
 
 
@@ -114,8 +139,11 @@ class LatexExtractor(DocumentExtractor):
 
     @staticmethod
     def _strip_front_matter_commands(body: str) -> str:
-        """Remove \\title/\\author/... already captured above."""
-        for command in ("title", "author", "affiliation", "institute", "address", "date"):
+        """Remove \\title/\\author/... already captured above, and layout-only markup."""
+        body = _LAYOUT.sub("", body)
+        body = _KEYWORDS_LABEL.sub("Keywords: ", body)
+        body = re.sub(r"\s*\\sep\b\s*", ", ", body)  # elsarticle's keyword separator
+        for command in ("title", "author", *_AFFILIATION_COMMANDS, "date"):
             while True:
                 match = re.search(rf"\\{command}\s*(?:\[[^\]]*\])?\s*(?=\{{)", body)
                 if not match:
@@ -154,10 +182,14 @@ class LatexExtractor(DocumentExtractor):
                 builder.add("References", BlockKind.HEADING, level=1)
             elif token.startswith("\\bibitem"):
                 pending_bibitem = token
-            elif token.startswith("\\keywords"):
+            elif match.group("cmd") == "keywords":
                 keywords, cursor = read_braced(body, match.end())
                 builder.add("Keywords", BlockKind.HEADING, level=1)
-                builder.add(plain(keywords))
+                builder.add(plain(re.sub(r"\\and\b", ",", keywords)))  # llncs separates with \and
+            elif match.group("cmd") == "abstract":  # sn-jnl's \abstract{...}
+                abstract, cursor = read_braced(body, match.end())
+                builder.add("Abstract", BlockKind.HEADING, level=1)
+                self._add_paragraphs(builder, abstract)
         tail = body[cursor:]
         if pending_bibitem is not None:
             builder.add(f"{pending_bibitem} {tail.strip()}")

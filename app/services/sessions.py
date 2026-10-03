@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from app.db.base import WorkspaceRepository
-from app.db.models import ChatMessage, Session
+from app.db.models import ChatMessage, Session, SessionStatus
 from app.journals import JournalCatalog
 from app.services.chat import ChatLog
 from app.services.errors import SessionNotFoundError
@@ -47,6 +47,9 @@ class SessionService:
 
     async def list(self) -> list[Session]:
         return await self._repo.list_sessions(self._max_listed)
+
+    async def with_status(self, status: SessionStatus) -> list[Session]:
+        return await self._repo.list_sessions_with_status(status)
 
     async def rename(self, session_id: str, title: str) -> Session:
         return await self.update(session_id, title=title)

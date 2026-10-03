@@ -13,7 +13,7 @@ from typing import Any, Optional
 import asyncpg
 
 from app.db.base import WorkspaceRepository
-from app.db.models import ChatMessage, DocumentVersion, Session, _now
+from app.db.models import ChatMessage, DocumentVersion, Session, SessionStatus, _now
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS workspace_sessions (
@@ -96,6 +96,10 @@ class PostgresRepository(WorkspaceRepository):
         rows = await self._pool.fetch(
             "SELECT * FROM workspace_sessions ORDER BY updated_at DESC LIMIT $1", limit
         )
+        return [Session(**dict(row)) for row in rows]
+
+    async def list_sessions_with_status(self, status: SessionStatus) -> list[Session]:
+        rows = await self._pool.fetch("SELECT * FROM workspace_sessions WHERE status = $1", status.value)
         return [Session(**dict(row)) for row in rows]
 
     async def update_session(self, session_id: str, **changes: Any) -> Session:

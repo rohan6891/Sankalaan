@@ -15,6 +15,9 @@ async def test_round_trip_list_and_delete(tmp_path):
     await storage.delete_file("outputs", "sessions/a/v1/paper.pdf")  # idempotent
     assert await storage.list_files("outputs") == ["sessions/b/v1/paper.pdf"]
     assert await storage.list_files("empty-bucket") == []
+    # no empty folders left behind; the bucket itself and siblings stay
+    assert not (tmp_path / "outputs" / "sessions" / "a").exists()
+    assert (tmp_path / "outputs" / "sessions" / "b" / "v1").is_dir()
 
 
 async def test_missing_object(tmp_path):

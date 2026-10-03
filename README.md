@@ -41,6 +41,7 @@ app/
 ├── versions/        # Immutable document versions: files → storage, metadata → repository
 ├── services/        # Workspace use cases (workspace.py groups them):
 │                    #   sessions · intake (upload → V1) · runs (agent) · versions (read/export/recompile)
+│                    #   runs execute as background tasks → run_events.py (per-session event broker)
 ├── storage/         # Artifact storage (local / MinIO) — never exposed as raw URLs
 ├── db/              # Workspace repository: sessions, chat messages, versions (memory / Postgres)
 └── api/             # HTTP + WebSocket adapters (thin; no wiring, no globals)
@@ -59,10 +60,16 @@ always look like `{"detail": "<message>", "error": "<code>"}` (e.g. `session_not
 | System | `GET /system` — LLM, upload formats, which journal classes the compiler can build |
 | Journals | `GET /journals`, `GET /journals/{id}`, `GET\|POST /journals/{id}/requirements` |
 | Sessions | `POST\|GET /sessions`, `GET\|PATCH\|DELETE /sessions/{id}`, `GET /sessions/{id}/messages`, `GET /sessions/{id}/questions` |
-| Paper & runs | `POST /sessions/{id}/document` (file or text → V1), `POST /sessions/{id}/runs`, `POST /sessions/{id}/answers` |
-| Versions | `GET\|POST /sessions/{id}/versions` (POST = recompile edited LaTeX), `GET /sessions/{id}/versions/{vid}`, `…/files/{pdf\|tex\|source\|manuscript\|report}?download=`, `…/docx`, `…/report`, `…/manuscript` |
+| Paper & runs | `POST /sessions/{id}/document` (file or text → V1), `POST /sessions/{id}/runs`, `POST /sessions/{id}/answers` — each returns the step's events once the agent asks or finishes; `409 run_in_progress` while a run is active |
+| Versions | `GET\|POST /sessions/{id}/versions` (POST = recompile edited LaTeX; its content is read back from the LaTeX, so checks see the edits), `GET /sessions/{id}/versions/{vid}`, `…/files/{pdf\|tex\|source\|manuscript\|report}?download=`, `…/docx`, `…/report`, `…/manuscript` |
 | Tools (stateless) | `POST /documents/structure`, `POST /latex/render\|compile\|docx`, `GET /validation/checks`, `POST /validation/validate` |
 | Live runs | WebSocket `/ws/agent/{session_id}` — send `{"command": "run" \| "answer", ...}`, receive `status/warning/questions/version/done/error` events |
+
+**Runs never depend on a client.** `start`/`answer` validate the request, then the
+agent runs in a background task that publishes to the session's event broker. A
+socket only forwards events: if it drops (reload, closed tab) the run continues,
+and a client that (re)connects first receives the run's events so far. Deleting a
+session stops its run; shutdown and restarts mark unfinished runs as interrupted.
 
 ## Design rules
 

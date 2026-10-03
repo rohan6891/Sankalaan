@@ -11,6 +11,7 @@ behind this same facade later without touching its callers.
 from __future__ import annotations
 
 from app.documents.errors import DocumentTooLargeError
+from app.documents.extraction.latex import LatexExtractor
 from app.documents.extraction.registry import ExtractorRegistry
 from app.documents.models import ExtractedDocument, SourceSummary, StructuredDocument
 from app.documents.structuring.assembler import ManuscriptAssembler
@@ -18,6 +19,7 @@ from app.documents.structuring.base import SectionDetector
 from app.journals.models import StructureRules
 
 PASTED_TEXT_FILENAME = "pasted-text.txt"
+LATEX_FILENAME = "paper.tex"
 
 
 class DocumentProcessor:
@@ -49,6 +51,10 @@ class DocumentProcessor:
 
     async def process_text(self, text: str, structure: StructureRules) -> StructuredDocument:
         return await self.process_file(PASTED_TEXT_FILENAME, text.encode("utf-8"), structure)
+
+    async def process_latex(self, source: str, structure: StructureRules) -> StructuredDocument:
+        """LaTeX the workspace produced (or the user edited) — read whatever upload formats are enabled."""
+        return await self.structure(LatexExtractor().extract(LATEX_FILENAME, source.encode("utf-8")), structure)
 
     async def structure(
         self, document: ExtractedDocument, structure: StructureRules

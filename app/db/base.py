@@ -10,7 +10,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any, Optional
 
-from app.db.models import ChatMessage, DocumentVersion, Session
+from app.db.models import ChatMessage, DocumentVersion, Session, SessionStatus
 
 
 class WorkspaceRepository(ABC):
@@ -33,6 +33,10 @@ class WorkspaceRepository(ABC):
     @abstractmethod
     async def list_sessions(self, limit: int) -> list[Session]:
         """Most recently updated first."""
+
+    @abstractmethod
+    async def list_sessions_with_status(self, status: SessionStatus) -> list[Session]:
+        """Every session in `status` (e.g. runs a restart interrupted)."""
 
     @abstractmethod
     async def update_session(self, session_id: str, **changes: Any) -> Session:

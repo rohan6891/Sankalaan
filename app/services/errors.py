@@ -28,3 +28,8 @@ class NoDocumentError(WorkspaceError):
 class NotAwaitingInputError(WorkspaceError):
     def __init__(self) -> None:
         super().__init__("The agent is not waiting for answers in this session")
+
+
+class RunInProgressError(WorkspaceError):
+    def __init__(self) -> None:
+        super().__init__("The agent is already working on this paper — wait for it to finish")

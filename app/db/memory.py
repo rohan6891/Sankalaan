@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from app.db.base import WorkspaceRepository
-from app.db.models import ChatMessage, DocumentVersion, Session, _now
+from app.db.models import ChatMessage, DocumentVersion, Session, SessionStatus, _now
 
 
 class InMemoryRepository(WorkspaceRepository):
@@ -31,6 +31,9 @@ class InMemoryRepository(WorkspaceRepository):
     async def list_sessions(self, limit: int) -> list[Session]:
         ordered = sorted(self._sessions.values(), key=lambda s: s.updated_at, reverse=True)
         return [s.model_copy() for s in ordered[:limit]]
+
+    async def list_sessions_with_status(self, status: SessionStatus) -> list[Session]:
+        return [s.model_copy() for s in self._sessions.values() if s.status == status]
 
     async def update_session(self, session_id: str, **changes: Any) -> Session:
         if session_id not in self._sessions:

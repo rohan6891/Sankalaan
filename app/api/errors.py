@@ -30,6 +30,7 @@ from app.services.errors import (
     ArtifactNotFoundError,
     NoDocumentError,
     NotAwaitingInputError,
+    RunInProgressError,
     SessionNotFoundError,
     VersionNotFoundError,
     WorkspaceError,
@@ -58,6 +59,7 @@ _STATUS_CODES: dict[type[Exception], int] = {
     ArtifactNotFoundError: 404,
     NoDocumentError: 409,
     NotAwaitingInputError: 409,
+    RunInProgressError: 409,
 }
 
 

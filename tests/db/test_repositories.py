@@ -60,6 +60,13 @@ async def test_sessions_listed_most_recent_first(repo):
     assert ids.index(first.id) < ids.index(second.id)
 
 
+async def test_sessions_by_status(repo):
+    running, idle = await _session(repo), await _session(repo)
+    await repo.update_session(running.id, status=SessionStatus.RUNNING)
+    ids = {s.id for s in await repo.list_sessions_with_status(SessionStatus.RUNNING)}
+    assert running.id in ids and idle.id not in ids
+
+
 async def test_messages_keep_order_and_data(repo):
     session = await _session(repo)
     for i, role in enumerate([MessageRole.USER, MessageRole.ASSISTANT, MessageRole.EVENT]):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Optional
 
 from app.agent.assistant import ContentAssistant
@@ -64,14 +65,17 @@ def tiny_pdf(text: str = "paper") -> bytes:
 
 
 class FakeCompiler(LatexCompiler):
-    """Records sources; returns a real (tiny) PDF, or a LaTeX error when `fail=True`."""
+    """Records sources; returns a real (tiny) PDF, or a LaTeX error when `fail=True`.
+    With a `gate`, compiling waits until it is set (to hold a run mid-way)."""
 
-    def __init__(self, fail: bool = False, crash: bool = False) -> None:
-        self.fail, self.crash = fail, crash
+    def __init__(self, fail: bool = False, crash: bool = False, gate: Optional[asyncio.Event] = None) -> None:
+        self.fail, self.crash, self.gate = fail, crash, gate
         self.sources: list[str] = []
         self.engines: list[str] = []
 
     async def compile(self, source: str, engine: str) -> CompileResult:
+        if self.gate is not None:
+            await self.gate.wait()
         if self.crash:
             raise RuntimeError("compiler exploded")
         self.sources.append(source)

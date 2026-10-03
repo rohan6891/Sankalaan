@@ -6,7 +6,7 @@ each member is a focused service:
 
     sessions   create / list / rename / switch journal / delete / messages
     intake     upload or paste a paper → V1 (immutable original)
-    runs       Formatting Agent runs: start → questions → answers → FORMATTED version
+    runs       Formatting Agent runs (in the background): start → questions → answers → FORMATTED version
     versions   read / download / DOCX export / recompile edits → EDITED version
 """
 
@@ -55,5 +55,15 @@ class Workspace:
             sessions=sessions,
             intake=DocumentIntakeService(sessions, journals, documents, store, chat),
             runs=FormattingRunService(sessions, store, agent, chat),
-            versions=VersionService(sessions, store, journals, compiler, validator, converter, chat),
+            versions=VersionService(sessions, store, journals, documents, compiler, validator, converter, chat),
         )
+
+    async def delete_session(self, session_id: str) -> None:
+        """Stop the session's run (if any), then delete the session and its files."""
+        await self.sessions.get(session_id)
+        await self.runs.cancel(session_id)
+        await self.sessions.delete(session_id)
+
+    async def aclose(self) -> None:
+        """Shutdown: stop runs in progress (they are marked interrupted)."""
+        await self.runs.aclose()
