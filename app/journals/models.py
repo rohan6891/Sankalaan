@@ -83,12 +83,16 @@ class HighlightRules(_Strict):
 class SubjectClassificationRules(_Strict):
     required: bool
     scheme: Optional[str] = Field(description="e.g. 'ACM CCS 2012', 'AMS MSC2020'")
+    heading: Optional[str] = Field(description="Heading the classification appears under, e.g. 'CCS Concepts'")
 
 
 class FrontMatterRules(_Strict):
     title_max_words: Optional[int]
     require_authors: bool
     require_affiliations: bool
+    require_affiliation_country: bool = Field(
+        description="Each affiliation must end with a country (acmart requires one)"
+    )
     abstract: AbstractRules
     keywords: KeywordRules
     highlights: HighlightRules
@@ -104,6 +108,9 @@ class StructureRules(_Strict):
     )
     unnumbered_sections: list[str] = Field(
         description="Headings rendered without a number (e.g. Acknowledgements)"
+    )
+    statement_headings: dict[str, list[str]] = Field(
+        description="Mandatory statement id → headings that satisfy it"
     )
 
     def matches(self, canonical: str, heading: str) -> bool:

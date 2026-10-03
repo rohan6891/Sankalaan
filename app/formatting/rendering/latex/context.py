@@ -10,18 +10,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
+from app.documents.affiliations import Affiliation, split_affiliation
 from app.documents.models import Manuscript
 from app.formatting.rendering.latex import escaping
 from app.journals.models import JournalRequirements
 
 _SECTION_COMMANDS = {1: "section", 2: "subsection", 3: "subsubsection", 4: "paragraph"}
-
-
-@dataclass(frozen=True)
-class Affiliation:
-    text: str
-    institution: str  # for classes needing separate fields (acmart)
-    country: Optional[str]  # None when the source does not state it — never guessed
 
 
 @dataclass(frozen=True)
@@ -61,14 +55,6 @@ class LatexContext:
     # body & back matter
     sections: list[RenderSection]
     references: list[str] = field(default_factory=list)
-
-
-def split_affiliation(affiliation: str) -> Affiliation:
-    """'Institution, City, Country' → institution 'Institution, City', country 'Country'."""
-    if "," not in affiliation:
-        return Affiliation(affiliation, affiliation, None)
-    institution, country = affiliation.rsplit(",", 1)
-    return Affiliation(affiliation, institution.strip(), country.strip())
 
 
 def _author_blocks(names: list[str], affiliations: list[str]) -> list[AuthorBlock]:

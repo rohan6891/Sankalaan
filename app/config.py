@@ -142,6 +142,18 @@ class CompilerSettings(BaseModel):
     passes: int = 2
 
 
+class ValidationSettings(BaseModel):
+    """Formatting validation thresholds and policy."""
+
+    min_content_coverage: float = 0.97  # share of manuscript words that must appear in the PDF
+    max_overfull_boxes: int = 5
+    font_size_tolerance_pt: float = 0.6
+    paper_size_tolerance_pt: float = 6.0
+    two_column_min_narrow_ratio: float = 0.6  # share of text blocks narrower than half a page
+    disabled_checks: list[str] = Field(default_factory=list)  # check ids to skip
+    severity_overrides: dict[str, Literal["error", "warning"]] = Field(default_factory=dict)
+
+
 class JournalSettings(BaseModel):
     """Layered journal requirement profiles (see app/journals/profiles/)."""
 
@@ -205,6 +217,7 @@ class Settings(BaseSettings):
     compiler: CompilerSettings = Field(default_factory=CompilerSettings)
     journals: JournalSettings = Field(default_factory=JournalSettings)
     documents: DocumentSettings = Field(default_factory=DocumentSettings)
+    validation: ValidationSettings = Field(default_factory=ValidationSettings)
 
     # ── Convenience accessors ─────────────────────────────────
 

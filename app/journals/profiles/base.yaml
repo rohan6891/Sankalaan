@@ -32,6 +32,7 @@ requirements:
     title_max_words: null
     require_authors: true
     require_affiliations: true
+    require_affiliation_country: false
     abstract:
       required: true
       min_words: null
@@ -51,6 +52,7 @@ requirements:
     subject_classification:
       required: false
       scheme: null
+      heading: null
 
   structure:
     required_sections: [Introduction, Conclusion, References]
@@ -75,6 +77,14 @@ requirements:
       - Competing Interests
       - Conflict of Interest
       - Author Contributions
+    statement_headings:
+      competing_interests: [Competing Interests, Declaration of Competing Interest, Conflict of Interest, Conflicts of Interest]
+      author_contributions: [Author Contributions, CRediT Authorship Contribution Statement, CRediT Author Statement, Author Contribution]
+      data_availability: [Data Availability, Data Availability Statement, Availability of Data and Materials]
+      funding: [Funding, Funding Statement, Role of the Funding Source]
+      ethics_approval: [Ethics Approval, Ethics Approval and Consent to Participate, Ethical Approval]
+      consent: [Consent to Participate, Consent for Publication]
+      code_availability: [Code Availability]
 
   limits:
     max_pages: null

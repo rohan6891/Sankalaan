@@ -22,11 +22,13 @@ requirements:
     paper: letter
     margins: null
   front_matter:
+    require_affiliation_country: true  # acmart: "No country present for an affiliation"
     keywords:
       required: true
     subject_classification:
       required: true
       scheme: ACM CCS 2012
+      heading: CCS Concepts
   citations:
     style: numeric
     reference_format: ACM

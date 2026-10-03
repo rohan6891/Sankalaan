@@ -5,31 +5,13 @@ Skipped automatically when the service is not reachable.
     LATEX_SERVICE_URL=http://localhost:8080 pytest -m integration
 """
 
-import os
-
-import httpx
 import pytest
 
 from app.formatting.compilation.remote import RemoteLatexCompiler
 from app.formatting.conversion.pandoc import RemotePandocConverter
+from tests.latex_service import CAPABILITIES, SERVICE_URL, class_installed, requires_latex_service
 
-SERVICE_URL = os.getenv("LATEX_SERVICE_URL", "http://localhost:8080")
-
-
-def _capabilities() -> dict | None:
-    try:
-        response = httpx.get(f"{SERVICE_URL}/capabilities", timeout=5)
-        data = response.json()
-    except (httpx.HTTPError, ValueError):
-        return None
-    return data if response.status_code == 200 and "classes" in data else None
-
-
-CAPABILITIES = _capabilities()
-pytestmark = [
-    pytest.mark.integration,
-    pytest.mark.skipif(CAPABILITIES is None, reason=f"latex-compiler not reachable at {SERVICE_URL}"),
-]
+pytestmark = requires_latex_service
 
 
 def _cases(catalog):
@@ -43,7 +25,7 @@ async def test_every_installed_journal_class_compiles(catalog, renderer, manuscr
     checked = 0
     for journal_id, article_type in _cases(catalog):
         req = catalog.resolve(journal_id, article_type)
-        if not CAPABILITIES["classes"].get(req.template.document_class):
+        if not class_installed(req.template.document_class):
             continue  # e.g. sn-jnl until it is dropped into latex-compiler/texmf/
         rendered = renderer.render(manuscript, req)
         result = await compiler.compile(rendered.source, rendered.engine)
@@ -54,7 +36,7 @@ async def test_every_installed_journal_class_compiles(catalog, renderer, manuscr
 
 
 async def test_missing_class_is_explained(catalog, renderer, manuscript):
-    if CAPABILITIES["classes"].get("sn-jnl"):
+    if class_installed("sn-jnl"):
         pytest.skip("sn-jnl is installed")
     rendered = renderer.render(manuscript, catalog.resolve("springer", "journal"))
     result = await RemoteLatexCompiler(SERVICE_URL, 1, 60).compile(rendered.source, rendered.engine)

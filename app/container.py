@@ -29,6 +29,8 @@ from app.llm import AbstractLLMProvider, build_llm_provider
 from app.services.formatting_pipeline import FormattingPipeline
 from app.storage.base import BaseArtifactStorage
 from app.storage.factory import build_storage
+from app.validation import FormattingValidator
+from app.validation.factory import build_validator
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +48,7 @@ class Container:
     renderer: DocumentRenderer
     compiler: LatexCompiler
     converter: DocumentConverter
+    validator: FormattingValidator
 
     @classmethod
     async def build(cls, settings: Settings) -> "Container":
@@ -61,6 +64,7 @@ class Container:
             renderer=build_renderer(settings),
             compiler=build_compiler(settings),
             converter=build_converter(settings),
+            validator=build_validator(settings),
         )
         await container.repository.initialize()
         logger.info(
@@ -87,6 +91,7 @@ class Container:
             agent=self.formatting_agent(),
             renderer=self.renderer,
             compiler=self.compiler,
+            validator=self.validator,
         )
 
     async def aclose(self) -> None:

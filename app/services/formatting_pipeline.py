@@ -2,7 +2,7 @@
 formatting_pipeline.py — Application service: one formatting run
 ===================================================================
     resolve journal → structure manuscript → agent analysis
-        → render → compile → store artifacts → update session
+        → render → compile → validate → store artifacts → update session
 
 Emits progress events so any adapter (REST, WebSocket, a future
 orchestrator) can consume the same run. Module 6 replaces the linear
@@ -24,6 +24,7 @@ from app.formatting import DocumentRenderer, LatexCompiler, LatexDiagnostics
 from app.journals import JournalCatalog
 from app.schemas.formatting import CompilationResult
 from app.storage.base import BaseArtifactStorage
+from app.validation import FormattingValidator, ValidationReport, ValidationSubject
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,7 @@ class FormattingOutcome(BaseModel):
     pdf_key: Optional[str]
     tex_key: str
     diagnostics: LatexDiagnostics
+    validation: ValidationReport
     warnings: list[str] = Field(default_factory=list)
     structure: StructuredDocument
 
@@ -79,6 +81,7 @@ class FormattingPipeline:
         agent: FormattingAgentService,
         renderer: DocumentRenderer,
         compiler: LatexCompiler,
+        validator: FormattingValidator,
     ) -> None:
         self._repository = repository
         self._storage = storage
@@ -88,6 +91,7 @@ class FormattingPipeline:
         self._agent = agent
         self._renderer = renderer
         self._compiler = compiler
+        self._validator = validator
 
     async def run(self, request: FormatRequest) -> AsyncIterator[PipelineEvent]:
         session = await self._repository.get_session(request.session_id)
@@ -129,6 +133,16 @@ class FormattingPipeline:
             yield PipelineEvent(type="status", message=f"Compiling with {requirements.template.document_class}...")
             result = await self._compiler.compile(rendered.source, rendered.engine)
 
+            yield PipelineEvent(type="status", message="Validating against the journal's requirements...")
+            report = self._validator.validate(ValidationSubject(m, requirements, rendered.source, result))
+            yield PipelineEvent(
+                type="status",
+                message=f"Validation {'passed' if report.passed else 'failed'}: "
+                        f"{report.error_count} error(s), {report.warning_count} warning(s)",
+            )
+            for failure in report.failures:
+                yield PipelineEvent(type="warning", message=f"[{failure.check_id}] {failure.message}")
+
             keys = ArtifactKeys(request.session_id)
             await self._storage.upload_file(self._bucket, keys.tex, rendered.source.encode(), "text/x-tex")
             pdf_key = None
@@ -166,6 +180,7 @@ class FormattingPipeline:
                     pdf_key=pdf_key,
                     tex_key=keys.tex,
                     diagnostics=result.diagnostics,
+                    validation=report,
                     warnings=warnings,
                     structure=structured,
                 ),

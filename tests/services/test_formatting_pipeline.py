@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.config import JournalSettings, RenderingSettings
+from app.config import JournalSettings, RenderingSettings, ValidationSettings
 from app.db.memory import InMemoryRepository
 from app.documents.extraction.registry import ExtractorRegistry, default_extractors
 from app.documents.processor import DocumentProcessor
@@ -16,6 +16,7 @@ from app.journals.repository import YamlJournalProfileRepository
 from app.schemas.formatting import FormattingPlan
 from app.services.formatting_pipeline import FormatRequest, FormattingPipeline, SessionNotFoundError
 from app.storage.local_storage import LocalArtifactStorage
+from app.validation import FormattingValidator, default_checks
 
 PAPER = "Edge Caching\n\nAbstract: We cache.\n\n1 Introduction\nVideo.\n\n2 Results\nFaster."
 
@@ -23,6 +24,14 @@ PAPER = "Edge Caching\n\nAbstract: We cache.\n\n1 Introduction\nVideo.\n\n2 Resu
 class StubAgent:
     async def generate_formatting_plan(self, requirements, raw_text, user_instructions=""):
         return FormattingPlan(document_title="Edge Caching", constraint_warnings=["Abstract is short"])
+
+
+def _tiny_pdf() -> bytes:
+    import fitz
+
+    document = fitz.open()
+    document.new_page().insert_text((72, 72), "Edge Caching")
+    return document.tobytes()
 
 
 class StubCompiler(LatexCompiler):
@@ -33,7 +42,7 @@ class StubCompiler(LatexCompiler):
         self.sources.append(source)
         self.engines.append(engine)
         log = "Output written on paper.pdf (1 page, 9 bytes)." if self.succeed else "./paper.tex:3: Undefined control sequence."
-        return CompileResult(success=self.succeed, pdf=b"%PDF-1.7" if self.succeed else None,
+        return CompileResult(success=self.succeed, pdf=_tiny_pdf() if self.succeed else None,
                              log=log, diagnostics=parse_latex_log(log))
 
 
@@ -52,6 +61,7 @@ async def setup(tmp_path):
                                         HeuristicSectionDetector(), ManuscriptAssembler(), 10**6),
             agent=StubAgent(), renderer=LatexRenderer(RenderingSettings().resolved_templates_dir),
             compiler=compiler,
+            validator=FormattingValidator(default_checks(), ValidationSettings()),
         )
         return pipeline, compiler
 
@@ -72,7 +82,8 @@ async def test_successful_run(setup):
     outcome = events[-1].outcome
     assert outcome.success and (outcome.journal_id, outcome.article_type) == ("ieee", "conference")
     assert compiler.sources[0].startswith(r"\documentclass[conference]{IEEEtran}")
-    assert await storage.download_file("outputs", outcome.pdf_key) == b"%PDF-1.7"
+    assert (await storage.download_file("outputs", outcome.pdf_key)).startswith(b"%PDF")
+    assert outcome.validation.journal_id == "ieee"  # every run is validated
     assert (await storage.download_file("outputs", outcome.tex_key)).decode() == outcome.latex_source
 
     session = await repository.get_session(session_id)

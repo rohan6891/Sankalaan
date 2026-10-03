@@ -79,7 +79,7 @@ def test_class_specific_front_matter(catalog, renderer, manuscript, journal, art
     ],
 )
 def test_split_affiliation(affiliation, institution, country):
-    from app.formatting.rendering.latex.context import split_affiliation
+    from app.documents.affiliations import split_affiliation
 
     parts = split_affiliation(affiliation)
     assert (parts.institution, parts.country) == (institution, country)

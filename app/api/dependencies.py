@@ -22,6 +22,7 @@ from app.formatting import DocumentConverter, DocumentRenderer, LatexCompiler
 from app.journals import JournalCatalog
 from app.services.formatting_pipeline import FormattingPipeline
 from app.storage.base import BaseArtifactStorage
+from app.validation import FormattingValidator
 
 
 def get_container(conn: HTTPConnection) -> Container:
@@ -63,6 +64,10 @@ def get_converter(container: ContainerDep) -> DocumentConverter:
     return container.converter
 
 
+def get_validator(container: ContainerDep) -> FormattingValidator:
+    return container.validator
+
+
 def get_pipeline(container: ContainerDep) -> FormattingPipeline:
     return container.formatting_pipeline()
 
@@ -75,4 +80,5 @@ DocumentsDep = Annotated[DocumentProcessor, Depends(get_documents)]
 RendererDep = Annotated[DocumentRenderer, Depends(get_renderer)]
 CompilerDep = Annotated[LatexCompiler, Depends(get_compiler)]
 ConverterDep = Annotated[DocumentConverter, Depends(get_converter)]
+ValidatorDep = Annotated[FormattingValidator, Depends(get_validator)]
 PipelineDep = Annotated[FormattingPipeline, Depends(get_pipeline)]
