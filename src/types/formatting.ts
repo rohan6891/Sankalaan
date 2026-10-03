@@ -29,15 +29,8 @@ export interface SectionPlan {
 
 export interface FormattingPlan {
   document_title: string;
-  authors: string[];
-  affiliations: string[];
-  target_document_class: string;
-  required_packages: string[];
-  font_config: string;
-  geometry: string;
-  bibliography_style: string;
   sections: SectionPlan[];
-  formatting_notes: string;
+  keywords: string[];
   constraint_warnings: string[];
 }
 
