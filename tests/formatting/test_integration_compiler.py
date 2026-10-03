@@ -2,7 +2,7 @@
 Real compilation through the latex-compiler service (Docker).
 Skipped automatically when the service is not reachable.
 
-    LATEX_SERVICE_URL=http://localhost:8080 pytest -m integration
+    LATEX_SERVICE_URL=http://127.0.0.1:8080 pytest -m integration
 """
 
 import pytest

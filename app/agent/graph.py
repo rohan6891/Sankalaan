@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any, AsyncIterator, Union
+from typing import Any, AsyncIterator, Optional, Union
 
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
@@ -248,13 +248,18 @@ class FormattingAgent:
 
     async def _stream(self, graph_input: Union[FormattingState, Command], run_id: str) -> AsyncIterator[AgentEvent]:
         config = self._config(run_id)
+        questions: Optional[list[dict]] = None
         async for mode, chunk in self._graph.astream(graph_input, config, stream_mode=["custom", "updates"]):
             if mode == "custom":
                 yield AgentEvent.model_validate(chunk)
             elif "__interrupt__" in chunk:
+                # announced only once the stream ends: by then the paused run is saved, so
+                # pending_questions() — what clients fetch on this event — already returns them
                 questions = chunk["__interrupt__"][0].value["questions"]
-                yield AgentEvent(type="questions", message=f"{len(questions)} question(s) for you.",
-                                 data={"questions": questions})
+        if questions is not None:
+            yield AgentEvent(type="questions", message=f"{len(questions)} question(s) for you.",
+                             data={"questions": questions})
+            return
         snapshot = await self._graph.aget_state(config)
         if not snapshot.next:
             yield AgentEvent(type="done", message=snapshot.values.get("summary", ""))

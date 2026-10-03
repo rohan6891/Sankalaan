@@ -22,6 +22,12 @@ Two kinds of settings are kept deliberately separate:
 Every other module receives configuration through ``get_settings()`` or
 by injection (see app/container.py) — nothing else in the codebase should
 call ``os.environ`` or hard-code these values.
+
+The defaults describe the integrated stack: PostgreSQL (sessions, versions,
+paused runs), MinIO (every stored file) and the LaTeX compiler service —
+`docker compose up` provides all three. Tests and quick experiments switch
+to the in-process backends explicitly (DATABASE__BACKEND=memory,
+STORAGE__BACKEND=local, AGENT__CHECKPOINTER=memory).
 """
 
 from __future__ import annotations
@@ -85,7 +91,7 @@ class LLMSettings(BaseModel):
 class DatabaseSettings(BaseModel):
     """Persistence backend. The connection URL itself is a secret (.env)."""
 
-    backend: Literal["memory", "postgres"] = "memory"
+    backend: Literal["memory", "postgres"] = "postgres"  # memory: tests / throwaway runs
     pool_min_size: int = 1
     pool_max_size: int = 10
 
@@ -100,9 +106,9 @@ class StorageBuckets(BaseModel):
 class StorageSettings(BaseModel):
     """Artifact storage backend. Credentials are secrets (.env)."""
 
-    backend: Literal["local", "minio"] = "local"
+    backend: Literal["local", "minio"] = "minio"  # every file → MinIO; local: tests / offline only
     local_path: str = "storage"  # relative paths resolve against backend/
-    minio_endpoint: str = "localhost:9000"
+    minio_endpoint: str = "127.0.0.1:9000"  # IPv4 on purpose: compose binds host ports to 127.0.0.1
     minio_secure: bool = False
     minio_region: str = "us-east-1"
     buckets: StorageBuckets = Field(default_factory=StorageBuckets)
@@ -129,7 +135,7 @@ class CompilerSettings(BaseModel):
 
     # remote = the latex-compiler Docker service; local = TeX Live/pandoc on this machine
     backend: Literal["local", "remote"] = "remote"
-    service_url: str = "http://localhost:8080"
+    service_url: str = "http://127.0.0.1:8080"
     # local backend only: TeX engine name (chosen per journal profile) → executable
     engine_paths: dict[str, str] = Field(
         default_factory=lambda: {"lualatex": "lualatex", "pdflatex": "pdflatex", "xelatex": "xelatex"}
@@ -158,7 +164,7 @@ class AgentSettings(BaseModel):
     max_fix_rounds: int = 2  # question/answer rounds after validation before finishing
     instruction_max_chars: int = 4000
     # where paused runs (waiting for answers) are kept; postgres survives restarts
-    checkpointer: Literal["memory", "postgres"] = "memory"
+    checkpointer: Literal["memory", "postgres"] = "postgres"
 
 
 class WorkspaceSettings(BaseModel):

@@ -2,7 +2,7 @@
 Shared access to the real latex-compiler service for integration tests.
 Tests using `requires_latex_service` are skipped when it is unreachable.
 
-    LATEX_SERVICE_URL=http://localhost:8080 pytest -m integration
+    LATEX_SERVICE_URL=http://127.0.0.1:8080 pytest -m integration
 """
 
 import os
@@ -10,7 +10,7 @@ import os
 import httpx
 import pytest
 
-SERVICE_URL = os.getenv("LATEX_SERVICE_URL", "http://localhost:8080")
+SERVICE_URL = os.getenv("LATEX_SERVICE_URL", "http://127.0.0.1:8080")
 
 
 def _capabilities() -> dict | None:

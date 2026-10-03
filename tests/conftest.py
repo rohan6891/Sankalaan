@@ -24,6 +24,10 @@ _SETTINGS_ENV_VARS = [
 ]
 
 
+# Tests run without PostgreSQL / MinIO unless they select them explicitly
+_IN_PROCESS_BACKENDS = {"DATABASE__BACKEND": "memory", "STORAGE__BACKEND": "local", "AGENT__CHECKPOINTER": "memory"}
+
+
 @pytest.fixture
 def clean_env(monkeypatch):
     """Remove secrets and any GROUP__FIELD overrides from the environment."""
@@ -44,6 +48,7 @@ def make_settings(clean_env):
     """Build Settings from explicit env vars only (no .env file)."""
 
     def _make(**env: str) -> Settings:
+        env = {**_IN_PROCESS_BACKENDS, **env}  # hermetic unless a test asks for a real backend
         for key, value in env.items():
             clean_env.setenv(key, value)
         return Settings(_env_file=None)

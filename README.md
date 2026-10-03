@@ -94,22 +94,28 @@ session stops its run; shutdown and restarts mark unfinished runs as interrupted
 
 | Kind | Where | Example |
 |---|---|---|
-| Secrets | `backend/.env` (see `.env.example`) | `GROQ_API_KEY=...` |
+| Secrets | `backend/.env` (see `.env.example`) | `GROQ_API_KEY=...`, `DATABASE_URL=...`, `MINIO_ACCESS_KEY=...` |
 | App config | `app/config.py` defaults | `LLMSettings.provider = "groq"` |
-| Per-environment override | env var `GROUP__FIELD` | `COMPILER__BACKEND=remote` |
+| Per-environment override | env var `GROUP__FIELD` | `STORAGE__MINIO_ENDPOINT=minio:9000` |
+
+The defaults are the integrated stack: **PostgreSQL** (sessions, versions, paused
+runs), **MinIO** (every stored file — private buckets, created at startup) and the
+**latex-compiler** service. `docker compose up -d postgres minio latex-compiler`
+(from the repository root) provides them. For a throwaway run without services:
+`DATABASE__BACKEND=memory STORAGE__BACKEND=local AGENT__CHECKPOINTER=memory`.
 
 ## Run & test
 
 ```bash
 python -m venv venv && ./venv/Scripts/pip install -r requirements-dev.txt
-./venv/Scripts/python -m uvicorn app.main:app --reload
-./venv/Scripts/python -m pytest -v
-# real PDF compilation against the latex-compiler service (skipped if unreachable)
-LATEX_SERVICE_URL=http://localhost:8080 ./venv/Scripts/python -m pytest -m integration
-# PostgreSQL repository + checkpoint-survival tests
-TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/sankalan ./venv/Scripts/python -m pytest tests/db tests/agent
+# Windows: psycopg's async driver (PostgreSQL checkpointer) needs a selector event loop
+./venv/Scripts/python -m uvicorn app.main:app --reload --loop asyncio:SelectorEventLoop
+./venv/Scripts/python -m pytest -v          # unit tests: in-process backends, no services needed
+# integration tests against the compose services (each group skipped when its variable is unset;
+# use 127.0.0.1 — compose publishes ports on IPv4 loopback only, and "localhost" may try IPv6 first)
+export LATEX_SERVICE_URL=http://127.0.0.1:8080
+export TEST_DATABASE_URL=postgresql://<user>:<password>@127.0.0.1:5432/sankalan
+export TEST_MINIO_ENDPOINT=127.0.0.1:9000 TEST_MINIO_ACCESS_KEY=<user> TEST_MINIO_SECRET_KEY=<password>
+./venv/Scripts/python -m pytest
 ./venv/Scripts/python -m pyflakes app tests
 ```
-
-> The PostgreSQL checkpointer uses psycopg's async driver, which needs a selector event
-> loop on Windows; run it in Docker (Linux) or keep `agent.checkpointer = "memory"` locally.

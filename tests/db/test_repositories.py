@@ -2,7 +2,7 @@
 One contract, every implementation: the memory and PostgreSQL repositories
 must behave identically. PostgreSQL runs when TEST_DATABASE_URL is set:
 
-    TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/sankalan pytest tests/db
+    TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/sankalan pytest tests/db
 """
 
 import os

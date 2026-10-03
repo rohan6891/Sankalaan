@@ -64,6 +64,7 @@ class Container:
         try:
             llm_provider = build_llm_provider(settings)
             storage = build_storage(settings)
+            await storage.prepare([settings.storage.buckets.papers, settings.storage.buckets.outputs])
             repository = build_repository(settings)
             await repository.initialize()
             resources.push_async_callback(repository.close)
