@@ -1,0 +1,54 @@
+/** use-sessions.ts — The session list (sidebar) and one session's data. */
+
+import { useCallback } from "react";
+import useSWR, { mutate } from "swr";
+
+import { appConfig } from "@/config/app.config";
+import { sessionsApi, versionsApi } from "@/lib/api";
+import { keys } from "@/hooks/keys";
+
+export function useSessions() {
+  const { data: sessions = [], error, isLoading } = useSWR(keys.sessions, sessionsApi.list, {
+    refreshInterval: appConfig.timing.sessionsRefreshMs,
+  });
+
+  const rename = useCallback(async (id: string, title: string) => {
+    await sessionsApi.update(id, { title });
+    await Promise.all([mutate(keys.sessions), mutate(keys.session(id))]);
+  }, []);
+
+  const remove = useCallback(async (id: string) => {
+    await sessionsApi.remove(id);
+    await mutate(keys.sessions);
+  }, []);
+
+  return { sessions, error, isLoading, rename, remove };
+}
+
+/** Everything the chat + document pane need about one session. */
+export function useSession(sessionId: string) {
+  const session = useSWR(keys.session(sessionId), () => sessionsApi.get(sessionId));
+  const messages = useSWR(keys.messages(sessionId), () => sessionsApi.messages(sessionId));
+  const versions = useSWR(keys.versions(sessionId), () => versionsApi.list(sessionId));
+  const questions = useSWR(keys.questions(sessionId), () => sessionsApi.questions(sessionId));
+
+  return {
+    session: session.data,
+    messages: messages.data ?? [],
+    versions: versions.data ?? [],
+    questions: questions.data ?? [],
+    isLoading: session.isLoading,
+    error: session.error,
+  };
+}
+
+/** Re-fetch every view of a session (after a run step, an upload, a recompile …). */
+export async function refreshSession(sessionId: string): Promise<void> {
+  await Promise.all([
+    mutate(keys.session(sessionId)),
+    mutate(keys.messages(sessionId)),
+    mutate(keys.versions(sessionId)),
+    mutate(keys.questions(sessionId)),
+    mutate(keys.sessions),
+  ]);
+}

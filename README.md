@@ -1,36 +1,76 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Sankalan — Formatting Agent UI
 
-## Getting Started
+A Claude Code–style workspace for the Formatting Agent: papers on the side,
+the conversation with the agent in the middle, and the document (PDF ·
+LaTeX · Checks) in a collapsible pane. Strictly black and white.
 
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+[ papers ] [ chat with the agent ] [ V3 ▾  PDF · LaTeX · Checks   ⤓ ]
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## What you can do
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| | |
+|---|---|
+| Start | Attach a paper (upload `.pdf .docx .tex .md .txt`, or paste text), pick the journal, press Enter |
+| Journal picker | Model-picker style: every journal × article type, searchable (`ieee conf`); classes the compiler lacks are tagged *not installed* |
+| Live agent | Each step streams in; questions appear as a card (choices, a recommended answer, or skip) |
+| Versions | Every run or edit is a new immutable version (V1 original → V2 formatted → V3 edited …); switch with the `V3 ▾` menu |
+| Edit & compile | Edit the LaTeX in the browser, **Compile** → a new validated EDITED version |
+| Checks | Each failed journal requirement with its fix; passed checks folded away |
+| Download | PDF, Word (DOCX), LaTeX source, or the original upload |
+| Sessions | Rename / delete (keyboard and touch accessible), light / dark theme |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Runs live on the server: reloading the page or losing the connection does
+not stop the agent — the page picks the run up again.
 
-## Learn More
+## Run
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+cp .env.example .env.local      # point NEXT_PUBLIC_BACKEND_URL at the backend
+npm install
+npm run dev                     # http://localhost:3000
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Also: `npm run build`, `npm run lint`, `npx tsc --noEmit`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Configuration
 
-## Deploy on Vercel
+| Where | What |
+|---|---|
+| `.env.local` | `NEXT_PUBLIC_BACKEND_URL` (and optionally `NEXT_PUBLIC_BACKEND_WS_URL`). Public — never secrets. |
+| `src/config/app.config.ts` | Everything else: API paths, sidebar side and width, pane sizes, responsive breakpoints, editor, timings. |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Layout of the code
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+src/
+  app/                    routes only — thin; compose features
+    (workspace)/            shell: sidebar + chat + document pane
+  config/app.config.ts    the one frontend config file
+  types/api.ts            backend contracts (mirror the Pydantic models)
+  lib/api/                REST client + one object per resource
+  lib/ws/                 AgentSocket (WebSocket, queue, reconnect) — no React
+  hooks/                  SWR data hooks, the live agent run, theme, media query
+  components/ui/          shadcn primitives (base-ui)
+  components/common/      small app-wide pieces (logo, icon button, empty state…)
+  features/               one folder per feature, each with an index.ts
+    sessions/  journals/  chat/  document/  workspace/
+```
+
+Rules that keep it modular:
+
+- Components never call `fetch` — data comes from `hooks/`, which use `lib/api`.
+- Features import each other only through their `index.ts`.
+- Server data lives in SWR; only UI state (open version, tab, pane) is in
+  `features/workspace` context.
+- No hard-coded URLs, sizes or timings in components — they come from
+  `app.config.ts`.
+
+## Responsive behaviour
+
+- Below `sidebarAutoCollapseBelowPx` (1024) the sidebar starts as an icon rail.
+- Below `stackedLayoutBelowPx` (768) chat and document stack: the document
+  opens as a full layer over the chat.
+- The pane header adapts to the pane's own width (container queries), so a
+  narrow pane shows icons instead of labels rather than overlapping.

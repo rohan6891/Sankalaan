@@ -1,13 +1,10 @@
 /**
  * app.config.ts — Single Source of Frontend Configuration
  * =========================================================
- * All configurable values of the frontend live in this one file.
- *
- * - Environment-specific values (backend URLs) come from `frontend/.env.local`
+ * - Environment-specific values (backend URL) come from `frontend/.env.local`
  *   via NEXT_PUBLIC_* variables, with local-development fallbacks.
- *   NOTE: the browser bundle can never hold secrets — anything NEXT_PUBLIC_
- *   is public. Secrets belong only in backend/.env.
- * - Application configuration (UI behaviour, editor, labels) is defined here.
+ *   The browser bundle can never hold secrets — anything NEXT_PUBLIC_ is public.
+ * - Everything else (API paths, UI behaviour, editor, timings) is defined here.
  *
  * Next.js only inlines NEXT_PUBLIC_* when accessed statically
  * (`process.env.NEXT_PUBLIC_X`), so each variable is read explicitly below.
@@ -16,48 +13,54 @@
 const stripTrailingSlash = (url: string) => url.replace(/\/+$/, "");
 
 // ── Environment-specific (from .env.local) ───────────────────────────────
-const BACKEND_URL = stripTrailingSlash(
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000",
-);
+const BACKEND_URL = stripTrailingSlash(process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000");
 const BACKEND_WS_URL = stripTrailingSlash(
   process.env.NEXT_PUBLIC_BACKEND_WS_URL ?? BACKEND_URL.replace(/^http/, "ws"),
 );
 
-// ── Application configuration ────────────────────────────────────────────
 export const appConfig = {
   app: {
     name: "Sankalan",
     tagline: "Formatting Agent",
-    description:
-      "Journal-aware formatting of research papers — select a journal, chat with the agent, edit and compile LaTeX in the browser.",
+    description: "Journal-aware formatting of research papers — pick a journal, chat with the agent, edit and compile LaTeX in the browser.",
   },
 
   api: {
-    backendUrl: BACKEND_URL,
     /** Must match backend config.py → app.api_prefix */
     restBaseUrl: `${BACKEND_URL}/api`,
     /** Must match backend config.py → app.ws_prefix */
     wsBaseUrl: `${BACKEND_WS_URL}/ws`,
-    paths: {
-      sessions: "/sessions",
-      journals: "/journals",
-      artifactContent: "/artifact-content",
-      agentSocket: "/agent",
-    },
-  },
-
-  /** Must match backend config.py → storage.buckets */
-  storage: {
-    outputsBucket: "outputs",
+    agentSocketPath: "/agent",
   },
 
   ui: {
-    editor: {
-      language: "latex",
-      theme: "vs-dark",
-      fontSize: 13,
-      wordWrap: "on" as const,
-    },
+    /** Where the chat list sits ("left" like Claude Code, or "right"). */
+    sidebarPosition: "left" as "left" | "right",
+    sidebarWidthPx: 272,
+    /** Below this window width the sidebar starts collapsed to its icon rail. */
+    sidebarAutoCollapseBelowPx: 1024,
+    /** Below this window width chat and document stack: the document opens over the chat. */
+    stackedLayoutBelowPx: 768,
+    /** Document pane (TeX / PDF / checks) — percentage of the main area. */
+    documentPane: { defaultOpen: true, defaultSizePct: 50, minSizePct: 30 },
+    chat: { minSizePct: 30 },
+    /** Upload formats shown before /system has answered. */
+    fallbackUploadFormats: [".pdf", ".docx", ".tex", ".md", ".txt"],
+    composerMaxRows: 8,
+  },
+
+  editor: {
+    language: "latex",
+    fontSize: 13,
+    wordWrap: "on" as const,
+    themes: { light: "vs", dark: "vs-dark" },
+  },
+
+  timing: {
+    /** Reconnect delay after the agent socket drops (ms). */
+    socketReconnectMs: 2000,
+    /** How often the session list refreshes in the background (ms). */
+    sessionsRefreshMs: 15000,
   },
 } as const;
 
