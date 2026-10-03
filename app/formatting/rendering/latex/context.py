@@ -54,7 +54,7 @@ class LatexContext:
     keywords_label: str
     # body & back matter
     sections: list[RenderSection]
-    references: list[str] = field(default_factory=list)
+    references: list[str] = field(default_factory=list)  # complete \bibitem lines
 
 
 def _author_blocks(names: list[str], affiliations: list[str]) -> list[AuthorBlock]:
@@ -65,6 +65,13 @@ def _author_blocks(names: list[str], affiliations: list[str]) -> list[AuthorBloc
     """
     index = 1 if len(affiliations) == 1 else None
     return [AuthorBlock(name, index) for name in names]
+
+
+def _bibitem(index: int, reference: str, fmt: str) -> str:
+    """Keep the author's citation key (LaTeX input) — otherwise number the entries."""
+    if fmt == "latex" and reference.lstrip().startswith("\\bibitem"):
+        return reference.strip()
+    return f"\\bibitem{{ref{index}}} {escaping.inline(reference, fmt)}"
 
 
 def _section_command(level: int, heading: str, requirements: JournalRequirements) -> str:
@@ -115,5 +122,5 @@ def build_context(manuscript: Manuscript, requirements: JournalRequirements) -> 
         keywords=[escaping.inline(k, fmt) for k in manuscript.keywords],
         keywords_label=escaping.escape_text(requirements.front_matter.keywords.label),
         sections=sections,
-        references=[escaping.inline(r, fmt) for r in manuscript.references],
+        references=[_bibitem(i, r, fmt) for i, r in enumerate(manuscript.references, start=1)],
     )

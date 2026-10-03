@@ -19,7 +19,7 @@ from app.container import Container
 from app.documents import DocumentProcessor
 from app.formatting import DocumentConverter, DocumentRenderer, LatexCompiler
 from app.journals import JournalCatalog
-from app.services.formatting_service import FormattingService
+from app.services.workspace import Workspace
 from app.storage.base import BaseArtifactStorage
 from app.validation import FormattingValidator
 
@@ -63,7 +63,7 @@ def get_validator(container: ContainerDep) -> FormattingValidator:
     return container.validator
 
 
-def get_workspace(container: ContainerDep) -> FormattingService:
+def get_workspace(container: ContainerDep) -> Workspace:
     return container.workspace
 
 
@@ -75,4 +75,4 @@ RendererDep = Annotated[DocumentRenderer, Depends(get_renderer)]
 CompilerDep = Annotated[LatexCompiler, Depends(get_compiler)]
 ConverterDep = Annotated[DocumentConverter, Depends(get_converter)]
 ValidatorDep = Annotated[FormattingValidator, Depends(get_validator)]
-WorkspaceDep = Annotated[FormattingService, Depends(get_workspace)]
+WorkspaceDep = Annotated[Workspace, Depends(get_workspace)]

@@ -45,9 +45,9 @@ async def upload_document(
     text: Annotated[Optional[str], Form()] = None,
 ) -> DocumentUploaded:
     if file is not None and file.filename:
-        version, structure = await workspace.add_document(session_id, file.filename, await file.read())
+        version, structure = await workspace.intake.add_file(session_id, file.filename, await file.read())
     elif text and text.strip():
-        version, structure = await workspace.add_text(session_id, text)
+        version, structure = await workspace.intake.add_text(session_id, text)
     else:
         raise HTTPException(status_code=422, detail="Provide either a file or text")
     return DocumentUploaded(version=version, structure=structure)
@@ -59,9 +59,9 @@ async def _collect(events: Any) -> list[WorkspaceEvent]:
 
 @router.post("/runs", response_model=list[WorkspaceEvent])
 async def start_run(session_id: str, request: RunRequest, workspace: WorkspaceDep) -> list[WorkspaceEvent]:
-    return await _collect(workspace.run(session_id, request.instructions, request.journal_id, request.article_type))
+    return await _collect(workspace.runs.start(session_id, request.instructions, request.journal_id, request.article_type))
 
 
 @router.post("/answers", response_model=list[WorkspaceEvent])
 async def answer(session_id: str, request: AnswerRequest, workspace: WorkspaceDep) -> list[WorkspaceEvent]:
-    return await _collect(workspace.answer(session_id, request.answers))
+    return await _collect(workspace.runs.answer(session_id, request.answers))

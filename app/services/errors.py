@@ -15,6 +15,11 @@ class VersionNotFoundError(WorkspaceError):
         super().__init__(f"Version '{version_id}' not found")
 
 
+class ArtifactNotFoundError(WorkspaceError):
+    def __init__(self, version_number: int, name: str) -> None:
+        super().__init__(f"Version {version_number} has no '{name}' file")
+
+
 class NoDocumentError(WorkspaceError):
     def __init__(self) -> None:
         super().__init__("This session has no paper yet — upload a file or paste the text first")

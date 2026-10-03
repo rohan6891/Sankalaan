@@ -24,6 +24,16 @@ class LatexDiagnostics(BaseModel):
     page_count: Optional[int] = None
 
 
+class CompilerCapabilities(BaseModel):
+    """What the compiler can build right now."""
+
+    available: bool
+    engines: list[str] = Field(default_factory=list)
+    pandoc: bool = False
+    classes: dict[str, bool] = Field(default_factory=dict, description="document class → installed")
+    error: Optional[str] = None
+
+
 class CompileResult(BaseModel):
     success: bool
     pdf: Optional[bytes] = Field(default=None, exclude=True)  # never serialised into JSON

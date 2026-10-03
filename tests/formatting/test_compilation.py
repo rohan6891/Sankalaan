@@ -13,18 +13,15 @@ from app.formatting.conversion.pandoc import RemotePandocConverter
 from app.formatting.errors import CompilerUnavailableError, ConversionError
 
 SAMPLE_LOG = r"""
-=== Pass 1 ===
 ./paper.tex:14: Undefined control sequence.
 l.14 \foo
+./paper.tex:14: Undefined control sequence.
 ! LaTeX Error: File `sn-jnl.cls' not found.
 LaTeX Warning: Citation `smith2020' on page 1 undefined on input line 20.
 LaTeX Warning: Reference `fig:1' on page 2 undefined on input line 31.
 Overfull \hbox (12.0pt too wide) in paragraph at lines 40--41
 Overfull \hbox (3.0pt too wide) in paragraph at lines 50--51
 Output written on paper.pdf (3 pages, 51234 bytes).
-=== Pass 2 ===
-./paper.tex:14: Undefined control sequence.
-Output written on paper.pdf (4 pages, 51234 bytes).
 """
 
 
@@ -36,7 +33,18 @@ def test_log_parser_extracts_diagnostics():
     assert d.undefined_citations == ["smith2020"]
     assert d.undefined_references == ["fig:1"]
     assert d.overfull_boxes == 2
-    assert d.page_count == 4  # last pass wins
+    assert d.page_count == 3
+
+
+def test_only_the_final_pass_describes_the_output():
+    """Citations are undefined on pass 1 and resolved on pass 2 — not a problem."""
+    log = (
+        "\n=== Pass 1 ===\nLaTeX Warning: Citation `smith2020' on page 1 undefined.\n"
+        "Output written on paper.pdf (3 pages, 1 bytes).\n"
+        "=== Pass 2 ===\nOutput written on paper.pdf (4 pages, 1 bytes).\n"
+    )
+    d = parse_latex_log(log)
+    assert d.undefined_citations == [] and d.page_count == 4
 
 
 def test_log_parser_clean_log():

@@ -127,6 +127,13 @@ def test_latex_manuscript_keeps_markup(catalog, renderer):
     assert r"\title{GNNs for $k$-hop}" in source and r"See~\cite{a} and $x^2$." in source
 
 
+def test_latex_citation_keys_are_kept_plain_references_numbered(catalog, renderer):
+    latex = Manuscript(content_format="latex", references=[r"\bibitem{smith2020} J. Smith, 2020."])
+    assert r"\bibitem{smith2020} J. Smith, 2020." in renderer.render(latex, catalog.resolve()).source
+    plain = Manuscript(content_format="plain", references=["J. Smith, 2020."])
+    assert r"\bibitem{ref1} J. Smith, 2020." in renderer.render(plain, catalog.resolve()).source
+
+
 def test_heading_depth_is_capped_by_journal(catalog, renderer):
     m = Manuscript(content_format="plain", sections=[Section(heading="Deep", source_heading="Deep", level=4, content="x")])
     capped = catalog.resolve("generic", overrides={"structure": {"max_heading_depth": 2}})

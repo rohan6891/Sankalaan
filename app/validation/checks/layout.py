@@ -72,7 +72,8 @@ class ColumnsCheck(FormattingCheck):
     description = "Body text uses the required number of columns."
 
     def applies(self, ctx: ValidationContext) -> bool:
-        return ctx.pdf is not None
+        # very short documents give no reliable column evidence
+        return ctx.pdf is not None and ctx.pdf.measured_blocks >= ctx.settings.columns_min_blocks
 
     def run(self, ctx: ValidationContext) -> list[Finding]:
         required = ctx.requirements.layout.columns

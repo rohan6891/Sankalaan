@@ -74,3 +74,37 @@ def make_agent(catalog):
         return FormattingAgent(deps, checkpointer or InMemorySaver())
 
     return _make
+
+
+@pytest.fixture
+def make_workspace(tmp_path, make_agent, catalog):
+    """All workspace services over memory + local storage, with a fake agent/compiler/converter."""
+    from app.db.memory import InMemoryRepository
+    from app.documents.extraction.registry import ExtractorRegistry, default_extractors
+    from app.documents.processor import DocumentProcessor
+    from app.documents.structuring.assembler import ManuscriptAssembler
+    from app.documents.structuring.heuristic import HeuristicSectionDetector
+    from app.services.workspace import Workspace
+    from app.storage.local_storage import LocalArtifactStorage
+    from app.versions import VersionStore
+    from tests.stubs import FakeConverter
+
+    def _make(compiler=None, repository=None, storage=None, converter=None):
+        repository = repository or InMemoryRepository()
+        storage = storage or LocalArtifactStorage(tmp_path / "storage")
+        compiler = compiler or FakeCompiler()
+        return Workspace.assemble(
+            repository=repository,
+            store=VersionStore(repository, storage, "papers", "outputs"),
+            journals=catalog,
+            documents=DocumentProcessor(ExtractorRegistry(default_extractors(), [".txt", ".md"]),
+                                        HeuristicSectionDetector(), ManuscriptAssembler(), 10**6),
+            agent=make_agent(compiler=compiler),
+            compiler=compiler,
+            validator=FormattingValidator(default_checks(), TEXT_ONLY_VALIDATION),
+            converter=converter or FakeConverter(),
+            max_sessions_listed=50,
+            default_session_title="Untitled paper",
+        )
+
+    return _make

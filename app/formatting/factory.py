@@ -19,7 +19,9 @@ from app.formatting.rendering.base import DocumentRenderer
 from app.formatting.rendering.latex.renderer import LatexRenderer
 
 _COMPILERS: dict[str, Callable[[Settings], LatexCompiler]] = {
-    "local": lambda s: LocalLatexCompiler(s.compiler.engine_paths, s.compiler.passes, s.compiler.timeout_seconds),
+    "local": lambda s: LocalLatexCompiler(
+        s.compiler.engine_paths, s.compiler.passes, s.compiler.timeout_seconds, s.compiler.pandoc_path
+    ),
     "remote": lambda s: RemoteLatexCompiler(s.compiler.service_url, s.compiler.passes, s.compiler.timeout_seconds),
 }
 

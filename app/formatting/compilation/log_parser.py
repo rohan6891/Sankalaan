@@ -25,7 +25,20 @@ def _unique(items: list[str]) -> list[str]:
     return list(dict.fromkeys(items))
 
 
+_PASS_MARKER = re.compile(r"^=== Pass \d+ ===$", re.MULTILINE)
+
+
+def final_pass(log: str) -> str:
+    """
+    Compilers run LaTeX several times; citations and cross-references only
+    resolve on later passes, so only the LAST pass describes the output.
+    """
+    passes = [chunk for chunk in _PASS_MARKER.split(log) if chunk.strip()]
+    return passes[-1] if passes else log
+
+
 def parse_latex_log(log: str) -> LatexDiagnostics:
+    log = final_pass(log)
     errors: list[LatexMessage] = []
     seen: set[str] = set()
     for match in _FILE_LINE_ERROR.finditer(log):

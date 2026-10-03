@@ -16,7 +16,7 @@ graph.py — The Formatting Agent (LangGraph)
 * `ask` pauses the run with LangGraph's interrupt(); the checkpointer keeps
   the state until the user answers (even across restarts with PostgreSQL).
 * Persistence of versions/messages is NOT done here — see
-  services/formatting_service.py — so this graph can be embedded as a
+  services/runs.py — so this graph can be embedded as a
   subgraph of the full Sankalan workflow (`builder()`).
 """
 

@@ -103,12 +103,9 @@ class StorageSettings(BaseModel):
     backend: Literal["local", "minio"] = "local"
     local_path: str = "storage"  # relative paths resolve against backend/
     minio_endpoint: str = "localhost:9000"
-    # Endpoint embedded in URLs handed to browsers (may differ inside Docker)
-    minio_public_endpoint: str = ""
     minio_secure: bool = False
     minio_region: str = "us-east-1"
     buckets: StorageBuckets = Field(default_factory=StorageBuckets)
-    presigned_url_expiry_seconds: int = 3600
 
     @property
     def resolved_local_path(self) -> Path:
@@ -150,6 +147,7 @@ class ValidationSettings(BaseModel):
     font_size_tolerance_pt: float = 0.6
     paper_size_tolerance_pt: float = 6.0
     two_column_min_narrow_ratio: float = 0.6  # share of text blocks narrower than half a page
+    columns_min_blocks: int = 4  # fewer substantial text blocks → too little text to judge columns
     disabled_checks: list[str] = Field(default_factory=list)  # check ids to skip
     severity_overrides: dict[str, Literal["error", "warning"]] = Field(default_factory=dict)
 

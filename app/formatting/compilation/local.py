@@ -3,19 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 import tempfile
 from pathlib import Path
 
 from app.formatting.compilation.base import LatexCompiler
 from app.formatting.compilation.log_parser import parse_latex_log
-from app.formatting.compilation.models import CompileResult
+from app.formatting.compilation.models import CompileResult, CompilerCapabilities
 from app.formatting.errors import CompilerUnavailableError
 from app.journals.models import TexEngine
 
 
 class LocalLatexCompiler(LatexCompiler):
-    def __init__(self, engine_paths: dict[str, str], passes: int, timeout_seconds: int) -> None:
+    def __init__(self, engine_paths: dict[str, str], passes: int, timeout_seconds: int, pandoc_path: str = "pandoc") -> None:
         self._engine_paths = engine_paths  # engine name → executable
+        self._pandoc = pandoc_path
         self._passes = passes
         self._timeout = timeout_seconds
 
@@ -53,3 +55,20 @@ class LocalLatexCompiler(LatexCompiler):
                 log=log,
                 diagnostics=parse_latex_log(log),
             )
+
+    async def capabilities(self, document_classes: list[str]) -> CompilerCapabilities:
+        engines = [name for name, path in self._engine_paths.items() if shutil.which(path)]
+        if not engines:
+            return CompilerCapabilities(available=False, error="No TeX engine is installed on this machine")
+        classes = {name: await self._class_installed(name) for name in document_classes}
+        return CompilerCapabilities(available=True, engines=engines, pandoc=shutil.which(self._pandoc) is not None,
+                                    classes=classes)
+
+    @staticmethod
+    async def _class_installed(document_class: str) -> bool:
+        if not shutil.which("kpsewhich"):
+            return False
+        process = await asyncio.create_subprocess_exec(
+            "kpsewhich", f"{document_class}.cls", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        stdout, _ = await process.communicate()
+        return bool(stdout.strip())

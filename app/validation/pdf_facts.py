@@ -19,6 +19,7 @@ class PdfFacts:
     page_height_pt: float
     body_font_size: float  # char-weighted most common text size
     narrow_block_ratio: float  # share of text blocks narrower than half the page
+    measured_blocks: int  # how many substantial text blocks the ratio is based on
     text: str  # normalised: NFKC, de-hyphenated
 
 
@@ -55,5 +56,6 @@ def inspect_pdf(pdf: bytes) -> PdfFacts:
         page_height_pt=first.height,
         body_font_size=sizes.most_common(1)[0][0] if sizes else 0.0,
         narrow_block_ratio=narrow / len(widths) if widths else 0.0,
+        measured_blocks=len(widths),
         text=normalise_pdf_text("\n".join(texts)),
     )

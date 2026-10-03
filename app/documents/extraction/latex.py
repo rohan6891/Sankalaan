@@ -28,7 +28,10 @@ _MARKER = re.compile(
     r"|\\maketitle"
 )
 _INLINE_CMD = re.compile(r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?\{([^{}]*)\}")
-_DROP_CMD = re.compile(r"\\(?:thanks|inst|orcidID|email|footnote)\{[^{}]*\}")
+# commands whose argument is not readable text (footnotes, citation/label keys)
+_DROP_CMD = re.compile(
+    r"\\(?:thanks|inst|orcidID|email|footnote|cite[pt]?\*?|ref|eqref|label|bibitem)(?:\[[^\]]*\])?\{[^{}]*\}"
+)
 
 
 def read_braced(source: str, start: int) -> tuple[str, int]:
@@ -134,7 +137,8 @@ class LatexExtractor(DocumentExtractor):
                 continue  # inside an argument already consumed
             chunk = body[cursor : match.start()]
             if pending_bibitem is not None:
-                builder.add(chunk)  # one reference entry per \bibitem
+                # one reference entry per \bibitem, keeping the author's citation key
+                builder.add(f"{pending_bibitem} {chunk.strip()}")
             else:
                 self._add_paragraphs(builder, chunk)
             cursor = match.end()
@@ -156,6 +160,6 @@ class LatexExtractor(DocumentExtractor):
                 builder.add(plain(keywords))
         tail = body[cursor:]
         if pending_bibitem is not None:
-            builder.add(tail)
+            builder.add(f"{pending_bibitem} {tail.strip()}")
         else:
             self._add_paragraphs(builder, tail)

@@ -23,8 +23,8 @@ async def test_container_builds_without_fastapi(app_settings):
     try:
         assert isinstance(container.storage, LocalArtifactStorage)
         assert container.llm_provider.describe() == "Groq (openai/gpt-oss-120b)"
-        session = await container.workspace.create_session(journal_id="ieee")  # usable without HTTP
-        assert (await container.workspace.get_session(session.id)).journal_id == "ieee"
+        session = await container.workspace.sessions.create(journal_id="ieee")  # usable without HTTP
+        assert (await container.workspace.sessions.get(session.id)).journal_id == "ieee"
     finally:
         await container.aclose()
 
@@ -39,15 +39,6 @@ async def test_minio_backend_without_credentials_fails_fast(make_settings):
     s = make_settings(GROQ_API_KEY="gsk-test", STORAGE__BACKEND="minio")
     with pytest.raises(ValueError, match="MINIO_ACCESS_KEY"):
         await Container.build(s)
-
-
-async def test_local_storage_url_uses_configured_prefix(tmp_path):
-    storage = LocalArtifactStorage(tmp_path, public_url_prefix="/custom/content/")
-    await storage.upload_file("outputs", "s1/v1/output.pdf", b"%PDF")
-    assert await storage.get_presigned_url("outputs", "s1/v1/output.pdf") == (
-        "/custom/content/outputs/s1/v1/output.pdf"
-    )
-    assert await storage.download_file("outputs", "s1/v1/output.pdf") == b"%PDF"
 
 
 def test_app_factory_applies_configuration(app_settings):

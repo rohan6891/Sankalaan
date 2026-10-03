@@ -28,7 +28,7 @@ _USER_ERRORS = (WorkspaceError, JournalError, DocumentError, FormattingError, Va
 async def agent_websocket(websocket: WebSocket, session_id: str, workspace: WorkspaceDep) -> None:
     await websocket.accept()
     try:
-        await workspace.get_session(session_id)
+        await workspace.sessions.get(session_id)
     except SessionNotFoundError:
         await websocket.send_json({"type": "error", "message": "Session not found", "data": {}})
         await websocket.close()
@@ -40,10 +40,10 @@ async def agent_websocket(websocket: WebSocket, session_id: str, workspace: Work
             command = data.get("command")
             try:
                 if command == "run":
-                    events = workspace.run(session_id, data.get("instructions", ""),
-                                           data.get("journal_id"), data.get("article_type"))
+                    events = workspace.runs.start(session_id, data.get("instructions", ""),
+                                                  data.get("journal_id"), data.get("article_type"))
                 elif command == "answer":
-                    events = workspace.answer(session_id, data.get("answers") or {})
+                    events = workspace.runs.answer(session_id, data.get("answers") or {})
                 else:
                     await websocket.send_json({"type": "error", "message": f"Unknown command '{command}'", "data": {}})
                     continue

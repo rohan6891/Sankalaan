@@ -24,6 +24,13 @@ from app.validation import ValidationReport
 SOURCE, MANUSCRIPT, TEX, PDF, REPORT = "source", "manuscript", "tex", "pdf", "report"
 
 _JSON = "application/json"
+MEDIA_TYPES = {
+    TEX: "text/x-tex",
+    PDF: "application/pdf",
+    MANUSCRIPT: _JSON,
+    REPORT: _JSON,
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
 
 
 @dataclass(frozen=True)
@@ -65,10 +72,10 @@ class VersionStore:
             session_id=session_id, number=number, kind=kind, parent_id=parent_id,
             journal_id=journal_id, article_type=article_type, summary=summary, compiled=compiled,
         )
-        all_files = [*files, VersionFile(MANUSCRIPT, "manuscript.json", manuscript.model_dump_json().encode(), _JSON)]
+        all_files = [*files, VersionFile(MANUSCRIPT, "manuscript.json", manuscript.model_dump_json().encode(), MEDIA_TYPES[MANUSCRIPT])]
         if report is not None:
             report = report.model_copy(update={"version_id": version.id})  # tie the result to THIS version
-            all_files.append(VersionFile(REPORT, "report.json", report.model_dump_json().encode(), _JSON))
+            all_files.append(VersionFile(REPORT, "report.json", report.model_dump_json().encode(), MEDIA_TYPES[REPORT]))
             version = version.model_copy(update={
                 "validation_passed": report.passed,
                 "error_count": report.error_count,
@@ -83,6 +90,19 @@ class VersionStore:
             artifacts[file.name] = ArtifactRef(bucket=bucket, key=key, content_type=file.content_type)
 
         return await self._repository.add_version(version.model_copy(update={"artifacts": artifacts}))
+
+    async def purge(self, session_id: str) -> None:
+        """Delete every stored file of a session (originals and outputs)."""
+        prefix = f"sessions/{session_id}/"
+        for bucket in (self._papers, self._outputs):
+            for key in await self._storage.list_files(bucket, prefix):
+                await self._storage.delete_file(bucket, key)
+
+    async def list(self, session_id: str) -> list[DocumentVersion]:
+        return await self._repository.list_versions(session_id)
+
+    async def get(self, version_id: str) -> Optional[DocumentVersion]:
+        return await self._repository.get_version(version_id)
 
     async def latest(self, session_id: str) -> Optional[DocumentVersion]:
         versions = await self._repository.list_versions(session_id)

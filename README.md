@@ -39,17 +39,30 @@ app/
 │   ├── assistant.py #   content edits ONLY with consent (e.g. shorten abstract)
 │   └── factory.py   #   agent + checkpointer (memory / PostgreSQL: paused runs survive restarts)
 ├── versions/        # Immutable document versions: files → storage, metadata → repository
-├── services/        # Application services — formatting_service.py: sessions, uploads, runs,
-│                    #   answers, recompiles; persists messages + versions around the agent
-├── storage/         # Artifact storage (local / MinIO)      — factory.py picks backend
+├── services/        # Workspace use cases (workspace.py groups them):
+│                    #   sessions · intake (upload → V1) · runs (agent) · versions (read/export/recompile)
+├── storage/         # Artifact storage (local / MinIO) — never exposed as raw URLs
 ├── db/              # Workspace repository: sessions, chat messages, versions (memory / Postgres)
-├── schemas/         # Pydantic contracts between components
 └── api/             # HTTP + WebSocket adapters (thin; no wiring, no globals)
-    ├── routers/     #   one module per resource: journals, documents, sessions, formatting,
-    │                #   latex (render/compile/docx tools), validation, artifacts, agent_ws
-    └── errors.py    #   domain exceptions → HTTP status codes
-tests/               # pytest suite, mirrors app/ (fixtures/ holds sample manuscripts)
+    ├── routers/     #   one module per resource (see "API" below)
+    └── errors.py    #   domain exceptions → {"detail", "error"} + HTTP status
+tests/               # pytest suite, mirrors app/ (fixtures/ + samples.py: papers, stubs.py: fakes)
 ```
+
+## API
+
+All REST routes are under `/api` (interactive docs: `/docs`). Errors from the domain
+always look like `{"detail": "<message>", "error": "<code>"}` (e.g. `session_not_found`).
+
+| Area | Endpoints |
+|---|---|
+| System | `GET /system` — LLM, upload formats, which journal classes the compiler can build |
+| Journals | `GET /journals`, `GET /journals/{id}`, `GET\|POST /journals/{id}/requirements` |
+| Sessions | `POST\|GET /sessions`, `GET\|PATCH\|DELETE /sessions/{id}`, `GET /sessions/{id}/messages`, `GET /sessions/{id}/questions` |
+| Paper & runs | `POST /sessions/{id}/document` (file or text → V1), `POST /sessions/{id}/runs`, `POST /sessions/{id}/answers` |
+| Versions | `GET\|POST /sessions/{id}/versions` (POST = recompile edited LaTeX), `GET /sessions/{id}/versions/{vid}`, `…/files/{pdf\|tex\|source\|manuscript\|report}?download=`, `…/docx`, `…/report`, `…/manuscript` |
+| Tools (stateless) | `POST /documents/structure`, `POST /latex/render\|compile\|docx`, `GET /validation/checks`, `POST /validation/validate` |
+| Live runs | WebSocket `/ws/agent/{session_id}` — send `{"command": "run" \| "answer", ...}`, receive `status/warning/questions/version/done/error` events |
 
 ## Design rules
 

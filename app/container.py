@@ -7,7 +7,7 @@ together from configuration. Everything else depends on abstractions.
 The container is framework-independent: the FastAPI app holds one in
 `app.state.container`, and a future workflow orchestrator (or a test,
 or a CLI) can build its own with `await Container.build(settings)` and
-use the Formatting Agent / FormattingService without any HTTP layer.
+use the Formatting Agent / Workspace services without any HTTP layer.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from app.formatting.factory import build_compiler, build_converter, build_render
 from app.journals import JournalCatalog
 from app.journals.factory import build_journal_catalog
 from app.llm import AbstractLLMProvider, build_llm_provider
-from app.services.formatting_service import FormattingService
+from app.services.workspace import Workspace
 from app.storage.base import BaseArtifactStorage
 from app.storage.factory import build_storage
 from app.validation import FormattingValidator
@@ -54,7 +54,7 @@ class Container:
     validator: FormattingValidator
     versions: VersionStore
     agent: FormattingAgent
-    workspace: FormattingService
+    workspace: Workspace
     _resources: AsyncExitStack = field(repr=False)
 
     @classmethod
@@ -78,11 +78,12 @@ class Container:
                 settings, await build_checkpointer(settings, resources), llm_provider,
                 journals, renderer, compiler, validator,
             )
-            workspace = FormattingService(
-                repository=repository, versions=versions, journals=journals, documents=documents,
-                agent=agent, compiler=compiler, validator=validator,
+            converter = build_converter(settings)
+            workspace = Workspace.assemble(
+                repository=repository, store=versions, journals=journals, documents=documents,
+                agent=agent, compiler=compiler, validator=validator, converter=converter,
                 max_sessions_listed=settings.workspace.max_sessions_listed,
-                default_title=settings.workspace.default_session_title,
+                default_session_title=settings.workspace.default_session_title,
             )
         except BaseException:
             await resources.aclose()
@@ -96,7 +97,7 @@ class Container:
         return cls(
             settings=settings, storage=storage, repository=repository, llm_provider=llm_provider,
             journals=journals, documents=documents, renderer=renderer, compiler=compiler,
-            converter=build_converter(settings), validator=validator, versions=versions,
+            converter=converter, validator=validator, versions=versions,
             agent=agent, workspace=workspace, _resources=resources,
         )
 

@@ -6,7 +6,7 @@ from typing import Optional
 
 from app.agent.assistant import ContentAssistant
 from app.agent.instructions import InstructionInterpreter, InterpretedInstructions, RequestedChange
-from app.formatting import CompileResult, LatexCompiler
+from app.formatting import CompileResult, CompilerCapabilities, LatexCompiler
 from app.formatting.compilation.log_parser import parse_latex_log
 
 
@@ -81,3 +81,20 @@ class FakeCompiler(LatexCompiler):
             return CompileResult(success=False, log=log, diagnostics=parse_latex_log(log))
         log = "Output written on paper.pdf (1 page, 9 bytes)."
         return CompileResult(success=True, pdf=tiny_pdf(), log=log, diagnostics=parse_latex_log(log))
+
+    async def capabilities(self, document_classes):
+        if self.crash:
+            return CompilerCapabilities(available=False, error="compiler exploded")
+        return CompilerCapabilities(available=True, engines=["lualatex"], pandoc=False,
+                                    classes={name: name != "sn-jnl" for name in document_classes})
+
+
+class FakeConverter:
+    """DOCX 'conversion' that records its input."""
+
+    def __init__(self) -> None:
+        self.sources: list[str] = []
+
+    async def to_docx(self, latex_source: str) -> bytes:
+        self.sources.append(latex_source)
+        return b"PK fake docx"

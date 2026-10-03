@@ -166,3 +166,8 @@ def test_content_preserved(make_ctx):
 def test_content_missing_is_reported(make_ctx, pdf_text, should_pass):
     ctx = make_ctx(pdf=pdf_facts(pdf_text))
     assert passes(ContentPreservedCheck(), ctx) is should_pass
+
+
+def test_columns_not_judged_on_too_little_text(make_ctx):
+    short = make_ctx("ieee", pdf=pdf_facts(narrow_block_ratio=0.0, measured_blocks=2, body_font_size=10.0))
+    assert not ColumnsCheck().applies(short)

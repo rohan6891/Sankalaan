@@ -1,36 +1,21 @@
-"""Workspace API: sessions, upload, runs, answers, WebSocket — real routing, fake agent."""
+"""Workspace API: sessions, upload, runs, answers, versions, downloads, system — real routing, fake agent."""
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.dependencies import get_workspace
-from app.documents.extraction.registry import ExtractorRegistry, default_extractors
-from app.documents.processor import DocumentProcessor
-from app.documents.structuring.assembler import ManuscriptAssembler
-from app.documents.structuring.heuristic import HeuristicSectionDetector
+from app.api.dependencies import get_compiler, get_workspace
 from app.main import create_app
-from app.services.formatting_service import FormattingService
-from app.validation import FormattingValidator, default_checks
-from tests.conftest import TEXT_ONLY_VALIDATION
 from tests.samples import PAPER
 from tests.stubs import FakeCompiler
 
 
 @pytest.fixture
-def client(make_settings, tmp_path, make_agent):
+def client(make_settings, tmp_path, make_workspace):
     app = create_app(make_settings(GROQ_API_KEY="gsk-test", STORAGE__LOCAL_PATH=str(tmp_path)))
     with TestClient(app) as test_client:
-        container = app.state.container
-        compiler = FakeCompiler()
-        workspace = FormattingService(
-            repository=container.repository, versions=container.versions, journals=container.journals,
-            documents=DocumentProcessor(ExtractorRegistry(default_extractors(), [".txt"]),
-                                        HeuristicSectionDetector(), ManuscriptAssembler(), 10**6),
-            agent=make_agent(compiler=compiler), compiler=compiler,
-            validator=FormattingValidator(default_checks(), TEXT_ONLY_VALIDATION),
-            max_sessions_listed=50, default_title="Untitled paper",
-        )
+        workspace = make_workspace()
         app.dependency_overrides[get_workspace] = lambda: workspace
+        app.dependency_overrides[get_compiler] = lambda: FakeCompiler()
         yield test_client
 
 
@@ -38,6 +23,13 @@ def _new_session(client, **body) -> dict:
     response = client.post("/api/sessions", json=body)
     assert response.status_code == 201
     return response.json()
+
+
+def _formatted_session(client) -> tuple[str, list[dict]]:
+    sid = _new_session(client)["id"]
+    client.post(f"/api/sessions/{sid}/document", data={"text": PAPER})
+    client.post(f"/api/sessions/{sid}/runs", json={})
+    return sid, client.get(f"/api/sessions/{sid}/versions").json()
 
 
 def test_session_crud(client):
@@ -69,6 +61,31 @@ def test_upload_run_answer_flow(client):
     assert roles == ["event", "user", "assistant", "user", "assistant"]
 
 
+def test_version_files_and_exports(client):
+    sid, versions = _formatted_session(client)
+    v2 = versions[-1]["id"]
+    inline = client.get(f"/api/sessions/{sid}/versions/{v2}/files/pdf")
+    assert inline.headers["content-type"] == "application/pdf" and inline.content.startswith(b"%PDF")
+    assert inline.headers["content-disposition"].startswith("inline;")
+    download = client.get(f"/api/sessions/{sid}/versions/{v2}/files/tex", params={"download": True})
+    assert download.headers["content-disposition"] == "attachment; filename*=UTF-8''edge-caching-for-video-v2.tex"
+    docx = client.get(f"/api/sessions/{sid}/versions/{v2}/docx")
+    assert docx.status_code == 200 and "edge-caching-for-video-v2.docx" in docx.headers["content-disposition"]
+    assert client.get(f"/api/sessions/{sid}/versions/{v2}/report").json()["version_id"] == v2
+    assert client.get(f"/api/sessions/{sid}/versions/{v2}/manuscript").json()["title"] == "Edge Caching for Video"
+    assert client.get(f"/api/sessions/{sid}/versions/{v2}/files/secrets").status_code == 422  # only known files
+
+
+def test_recompile_endpoint(client):
+    sid, versions = _formatted_session(client)
+    tex = client.get(f"/api/sessions/{sid}/versions/{versions[-1]['id']}/files/tex").text
+    response = client.post(f"/api/sessions/{sid}/versions", json={"latex_source": tex.replace("It works.", "Works!")})
+    assert response.status_code == 201
+    body = response.json()
+    assert body["compiled"] and body["version"]["kind"] == "edited" and body["version"]["number"] == 3
+    assert body["report"]["version_id"] == body["version"]["id"]
+
+
 def test_websocket_streams_a_run(client):
     sid = _new_session(client)["id"]
     client.post(f"/api/sessions/{sid}/document", data={"text": PAPER})
@@ -79,13 +96,22 @@ def test_websocket_streams_a_run(client):
             types.append(ws.receive_json()["type"])
         assert types[0] == "status" and types[-2:] == ["version", "done"]
         ws.send_json({"command": "answer", "answers": {}})  # nothing pending → reported, socket stays open
-        assert ws.receive_json() == {"type": "error", "message": "The agent is not waiting for answers in this session", "data": {}}
+        assert ws.receive_json()["type"] == "error"
 
 
-def test_error_mapping(client):
+def test_system_info_reports_buildable_classes(client):
+    info = client.get("/api/system").json()
+    assert info["llm"]["provider"] == "groq" and ".pdf" in info["upload_formats"]
+    assert info["compiler"]["classes"]["IEEEtran"] is True and info["compiler"]["classes"]["sn-jnl"] is False
+
+
+def test_errors_have_a_consistent_shape(client):
     sid = _new_session(client)["id"]
-    assert client.post(f"/api/sessions/{sid}/runs", json={}).status_code == 409  # no paper yet
-    assert client.post(f"/api/sessions/{sid}/answers", json={"answers": {}}).status_code == 409
-    assert client.post("/api/sessions/missing/runs", json={}).status_code == 404
-    assert client.post("/api/sessions", json={"journal_id": "nope"}).status_code == 404
+    response = client.post(f"/api/sessions/{sid}/runs", json={})
+    assert response.status_code == 409 and response.json()["error"] == "no_document"
+    assert client.post(f"/api/sessions/{sid}/answers", json={"answers": {}}).json()["error"] == "not_awaiting_input"
+    missing = client.get("/api/sessions/missing/versions")
+    assert missing.status_code == 404 and missing.json()["error"] == "session_not_found"
+    assert client.post("/api/sessions", json={"journal_id": "nope"}).json()["error"] == "journal_not_found"
+    assert client.get(f"/api/sessions/{sid}/versions/nope").json()["error"] == "version_not_found"
     assert client.post(f"/api/sessions/{sid}/document", data={}).status_code == 422

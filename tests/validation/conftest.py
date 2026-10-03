@@ -31,7 +31,7 @@ def manuscript() -> Manuscript:
 
 def pdf_facts(text: str = "", **overrides) -> PdfFacts:
     values = dict(page_count=4, page_width_pt=595.3, page_height_pt=841.9, body_font_size=12.0,
-                  narrow_block_ratio=0.0, text=text)
+                  narrow_block_ratio=0.0, measured_blocks=20, text=text)
     values.update(overrides)
     return PdfFacts(**values)
 

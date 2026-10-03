@@ -145,7 +145,8 @@ async def test_latex_source_round_trip(registry, structure, sample_tex):
         ("Introduction", 1), ("Method", 1), ("Graph Construction", 2), ("Conclusion", 1)
     ]
     assert m.sections[0].content == "Traffic matters~\\cite{smith2020}.\n\nSecond paragraph with $x^2$."
-    assert m.references == ["J. Smith, ``Traffic,'' 2020.", "J. Doe, ``Graphs,'' 2021."]
+    # citation keys are part of the author's LaTeX and are kept (\cite{smith2020} must keep working)
+    assert m.references == [r"\bibitem{smith2020} J. Smith, ``Traffic,'' 2020.", r"\bibitem{doe2021} J. Doe, ``Graphs,'' 2021."]
 
 
 async def test_auto_uses_rules_when_structured(registry, structure, sample_tex):

@@ -204,6 +204,7 @@ class ArticleTypeSummary(BaseModel):
     id: str
     label: str
     description: str
+    document_class: str
 
 
 class JournalSummary(BaseModel):

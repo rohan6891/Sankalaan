@@ -9,11 +9,12 @@ import httpx
 
 from app.formatting.compilation.base import LatexCompiler
 from app.formatting.compilation.log_parser import parse_latex_log
-from app.formatting.compilation.models import CompileResult
+from app.formatting.compilation.models import CompileResult, CompilerCapabilities
 from app.formatting.errors import CompilerUnavailableError
 from app.journals.models import TexEngine
 
 COMPILE_PATH = "/compile"  # contract of latex-compiler/main.py
+CAPABILITIES_PATH = "/capabilities"
 _NETWORK_GRACE_SECONDS = 10
 
 
@@ -26,6 +27,7 @@ class RemoteLatexCompiler(LatexCompiler):
         transport: Optional[httpx.AsyncBaseTransport] = None,  # injectable for tests
     ) -> None:
         self._url = service_url.rstrip("/") + COMPILE_PATH
+        self._capabilities_url = service_url.rstrip("/") + CAPABILITIES_PATH
         self._passes = passes
         self._timeout = timeout_seconds
         self._transport = transport
@@ -57,3 +59,14 @@ class RemoteLatexCompiler(LatexCompiler):
             timed_out=bool(data.get("timed_out")),
             diagnostics=parse_latex_log(log),
         )
+
+    async def capabilities(self, document_classes: list[str]) -> CompilerCapabilities:
+        try:
+            async with httpx.AsyncClient(timeout=_NETWORK_GRACE_SECONDS, transport=self._transport) as client:
+                response = await client.get(self._capabilities_url, params={"classes": ",".join(document_classes)})
+                response.raise_for_status()
+        except httpx.HTTPError as exc:
+            return CompilerCapabilities(available=False, error=f"Compiler service unreachable: {exc}")
+        data = response.json()
+        return CompilerCapabilities(available=True, engines=data.get("engines", []),
+                                    pandoc=bool(data.get("pandoc")), classes=data.get("classes", {}))

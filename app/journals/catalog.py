@@ -48,6 +48,7 @@ class JournalCatalog:
                     id=type_id,
                     label=layer.label or type_id,
                     description=layer.description or "",
+                    document_class=self._resolver.resolve(profile_id, type_id).template.document_class,
                 )
                 for type_id, layer in self._resolver.article_types(profile_id).items()
             ],
@@ -56,6 +57,14 @@ class JournalCatalog:
             font_size_pt=defaults.layout.font_size_pt,
             citation_style=defaults.citations.style,
         )
+
+    def document_classes(self) -> list[str]:
+        """Every document class used by a selectable journal (for compiler capability checks)."""
+        return sorted({
+            article_type.document_class
+            for journal in self.list_journals()
+            for article_type in journal.article_types
+        })
 
     def resolve(
         self,

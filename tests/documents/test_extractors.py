@@ -62,7 +62,7 @@ def test_latex_structure_and_body_preserved(registry, sample_tex):
     assert "comment" not in document.text
     assert "\\maketitle" not in document.text
     paragraphs = [b.text for b in document.blocks if b.kind == BlockKind.PARAGRAPH]
-    assert "J. Smith, ``Traffic,'' 2020." in paragraphs
+    assert r"\bibitem{smith2020} J. Smith, ``Traffic,'' 2020." in paragraphs  # key kept
 
 
 def test_docx_styles_become_hints(registry, make_docx):
