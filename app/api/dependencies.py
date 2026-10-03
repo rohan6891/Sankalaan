@@ -19,6 +19,7 @@ from app.compiler.engine import CompilationEngine
 from app.config import Settings
 from app.container import Container
 from app.db.base import BaseDatabaseRepository
+from app.documents import DocumentProcessor
 from app.journals import JournalCatalog
 from app.storage.base import BaseArtifactStorage
 
@@ -54,9 +55,14 @@ def get_journals(container: ContainerDep) -> JournalCatalog:
     return container.journals
 
 
+def get_documents(container: ContainerDep) -> DocumentProcessor:
+    return container.documents
+
+
 SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 DbDep = Annotated[BaseDatabaseRepository, Depends(get_db)]
 StorageDep = Annotated[BaseArtifactStorage, Depends(get_storage)]
 AgentDep = Annotated[FormattingAgentService, Depends(get_formatting_agent)]
 CompilerDep = Annotated[CompilationEngine, Depends(get_compiler)]
 JournalsDep = Annotated[JournalCatalog, Depends(get_journals)]
+DocumentsDep = Annotated[DocumentProcessor, Depends(get_documents)]

@@ -19,6 +19,10 @@ app/
 │   ├── repository.py#   JournalProfileRepository port + YAML implementation
 │   ├── resolver.py  #   merges layers (+ article type + user overrides)
 │   └── catalog.py   #   facade: list journals (selector) / resolve requirements
+├── documents/       # Document processing: upload → structured Manuscript (content never rewritten)
+│   ├── extraction/  #   one extractor per format (txt, md, tex, docx, pdf) + registry
+│   ├── structuring/ #   section detectors (rules / LLM anchors / auto) + assembler
+│   └── processor.py #   facade: process_file / process_text → StructuredDocument
 ├── agent/           # Formatting Agent (reasoning)
 ├── compiler/        # LaTeX rendering + compilation (tool)  — factory.py picks backend
 ├── storage/         # Artifact storage (local / MinIO)      — factory.py picks backend
@@ -40,6 +44,10 @@ tests/               # pytest suite, mirrors app/ (fixtures/ holds sample manusc
 - **Extend by registration.** New LLM provider / storage / DB / compiler backend =
   implement the interface + add one entry to that package's `factory.py`.
   New journal = add one YAML layer under `journals/profiles/` (no code).
+  New upload format = implement `DocumentExtractor` + add it to `extraction/registry.py`.
+- **LLMs locate, code slices.** Where an LLM helps (e.g. finding sections in messy
+  text) it returns verbatim anchors only; deterministic code cuts the source text,
+  so the author's content is never paraphrased or lost.
 - **No hard-coded values.** Configuration lives in `app/config.py`; secrets in `.env`.
 
 ## Configuration

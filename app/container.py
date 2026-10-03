@@ -21,6 +21,8 @@ from app.compiler.factory import build_compilation_engine
 from app.config import Settings
 from app.db.base import BaseDatabaseRepository
 from app.db.factory import build_repository
+from app.documents import DocumentProcessor
+from app.documents.factory import build_document_processor
 from app.journals import JournalCatalog
 from app.journals.factory import build_journal_catalog
 from app.llm import AbstractLLMProvider, build_llm_provider
@@ -40,6 +42,7 @@ class Container:
     llm_provider: AbstractLLMProvider
     compiler: CompilationEngine
     journals: JournalCatalog
+    documents: DocumentProcessor
 
     @classmethod
     async def build(cls, settings: Settings) -> "Container":
@@ -49,6 +52,7 @@ class Container:
         llm_provider = build_llm_provider(settings)
         compiler = build_compilation_engine(settings, storage)
         journals = build_journal_catalog(settings)
+        documents = build_document_processor(settings, llm_provider)
 
         await repository.initialize()
         logger.info(
@@ -66,6 +70,7 @@ class Container:
             llm_provider=llm_provider,
             compiler=compiler,
             journals=journals,
+            documents=documents,
         )
 
     def formatting_agent(self) -> FormattingAgentService:

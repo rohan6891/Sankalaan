@@ -139,6 +139,19 @@ class JournalSettings(BaseModel):
         return path if path.is_absolute() else BACKEND_DIR / path
 
 
+class DocumentSettings(BaseModel):
+    """Manuscript upload, extraction and structuring."""
+
+    max_upload_mb: int = 20
+    allowed_extensions: list[str] = Field(
+        default_factory=lambda: [".pdf", ".docx", ".tex", ".md", ".txt"]
+    )
+    # auto = rule-based first, LLM only when too few sections are found
+    section_detection: Literal["auto", "heuristic", "llm"] = "auto"
+    min_detected_sections: int = 2
+    llm_max_input_chars: int = 60_000
+
+
 # ════════════════════════════════════════════════════════════
 # Root settings object
 # ════════════════════════════════════════════════════════════
@@ -174,6 +187,7 @@ class Settings(BaseSettings):
     storage: StorageSettings = Field(default_factory=StorageSettings)
     compiler: CompilerSettings = Field(default_factory=CompilerSettings)
     journals: JournalSettings = Field(default_factory=JournalSettings)
+    documents: DocumentSettings = Field(default_factory=DocumentSettings)
 
     # ── Convenience accessors ─────────────────────────────────
 
