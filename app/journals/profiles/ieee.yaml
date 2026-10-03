@@ -1,0 +1,58 @@
+id: ieee
+name: IEEE Transactions & Conferences
+publisher: IEEE
+extends: base
+version: "2026.10"
+description: IEEEtran class — two columns, 10 pt Times, numeric [1] citations.
+source_url: https://journals.ieeeauthorcenter.ieee.org/
+default_article_type: journal
+
+requirements:
+  template:
+    template: ieee.tex.j2
+    document_class: IEEEtran
+    class_options: [journal]
+    packages: [cite, amsmath, amssymb, amsfonts, graphicx, textcomp, xcolor, booktabs]
+    bibliography_style: IEEEtran
+  layout:
+    columns: 2
+    font_family: Times
+    font_size_pt: 10
+    paper: letter
+    margins: null
+  front_matter:
+    abstract:
+      min_words: 150
+      max_words: 250
+    keywords:
+      required: true
+      label: Index Terms
+  citations:
+    style: numeric
+    reference_format: IEEE
+  guidance:
+    - The abstract is a single paragraph with no citations, footnotes or displayed equations.
+    - Author names and affiliations use IEEEauthorblockN / IEEEauthorblockA.
+    - Figures and tables are placed at the top or bottom of a column.
+
+article_types:
+  journal:
+    label: Journal / Transactions article
+    description: Regular paper for an IEEE Transactions or Journal.
+    requirements:
+      guidance+:
+        - Index Terms are listed alphabetically.
+        - Page limits and over-length charges differ per Transactions — check the target journal.
+  conference:
+    label: Conference paper
+    description: Paper for an IEEE-sponsored conference (IEEEtran conference mode).
+    requirements:
+      template:
+        class_options: [conference]
+      front_matter:
+        abstract:
+          min_words: null
+      limits:
+        max_pages: 6
+      guidance+:
+        - Six pages is the common IEEE conference limit; many conferences allow extra paid pages — check the call for papers.

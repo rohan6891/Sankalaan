@@ -1,0 +1,59 @@
+# Sankalan 2.0 — Formatting Agent (backend)
+
+> Agents reason. Tools execute. The workflow coordinates.
+
+## Layout
+
+```
+app/
+├── config.py        # ALL configuration (secrets ← .env, app config ← defaults here)
+├── container.py     # Composition root — the only place implementations are chosen
+├── main.py          # FastAPI app factory: create_app(settings)
+├── llm/             # Shared, model-agnostic LLM access (used by every agent)
+│   ├── base.py      #   AbstractLLMProvider (interface)
+│   ├── providers.py #   Groq / OpenAI / Anthropic / Gemini adapters
+│   └── factory.py   #   registry + build_llm_provider(settings)
+├── journals/        # Journal requirements — layered, data-driven profiles
+│   ├── profiles/    #   *.yaml layers: base → publisher → journal (see its README)
+│   ├── models.py    #   JournalRequirements (resolved contract), JournalProfile (layer)
+│   ├── repository.py#   JournalProfileRepository port + YAML implementation
+│   ├── resolver.py  #   merges layers (+ article type + user overrides)
+│   └── catalog.py   #   facade: list journals (selector) / resolve requirements
+├── agent/           # Formatting Agent (reasoning)
+├── compiler/        # LaTeX rendering + compilation (tool)  — factory.py picks backend
+├── storage/         # Artifact storage (local / MinIO)      — factory.py picks backend
+├── db/              # Session repository (memory / Postgres) — factory.py picks backend
+├── schemas/         # Pydantic contracts between components
+└── api/             # HTTP + WebSocket adapters (thin; no wiring, no globals)
+    ├── routers/     #   one module per resource: journals, sessions, formatting, artifacts, agent_ws
+    └── errors.py    #   domain exceptions → HTTP status codes
+tests/               # pytest suite, mirrors app/ (fixtures/ holds sample manuscripts)
+```
+
+## Design rules
+
+- **Depend on interfaces.** Agents and services receive `AbstractLLMProvider`,
+  `BaseArtifactStorage`, `BaseDatabaseRepository`, … — never concrete classes.
+- **One composition root.** `Container.build(settings)` wires everything. The API
+  reads it from `app.state.container`; an orchestrator or test can build its own
+  without FastAPI.
+- **Extend by registration.** New LLM provider / storage / DB / compiler backend =
+  implement the interface + add one entry to that package's `factory.py`.
+  New journal = add one YAML layer under `journals/profiles/` (no code).
+- **No hard-coded values.** Configuration lives in `app/config.py`; secrets in `.env`.
+
+## Configuration
+
+| Kind | Where | Example |
+|---|---|---|
+| Secrets | `backend/.env` (see `.env.example`) | `GROQ_API_KEY=...` |
+| App config | `app/config.py` defaults | `LLMSettings.provider = "groq"` |
+| Per-environment override | env var `GROUP__FIELD` | `COMPILER__BACKEND=remote` |
+
+## Run & test
+
+```bash
+python -m venv venv && ./venv/Scripts/pip install -r requirements-dev.txt
+./venv/Scripts/python -m uvicorn app.main:app --reload
+./venv/Scripts/python -m pytest -v
+```

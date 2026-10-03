@@ -1,0 +1,83 @@
+# ══════════════════════════════════════════════════════════════════════
+# base — root layer. Every profile inherits from this (directly or not).
+# It is the ONLY place default values exist; it must define every field.
+# Merge rules: maps merge key-by-key, everything else (incl. lists) is
+# replaced by the more specific layer.
+# ══════════════════════════════════════════════════════════════════════
+id: base
+name: Base academic profile
+publisher: "-"
+version: "2026.10"
+description: Root defaults inherited by every journal profile. Not selectable.
+selectable: false
+
+requirements:
+  template:
+    template: article.tex.j2
+    document_class: article
+    class_options: []
+    packages: [amsmath, amssymb, graphicx, booktabs, hyperref]
+    bibliography_style: plain
+
+  layout:
+    columns: 1
+    font_family: Latin Modern
+    font_size_pt: 11
+    line_spacing: 1.0
+    paper: a4
+    margins: "margin=1in"
+
+  front_matter:
+    title_max_words: null
+    require_authors: true
+    require_affiliations: true
+    abstract:
+      required: true
+      min_words: null
+      max_words: null
+      structured: false
+      structured_headings: []
+    keywords:
+      required: false
+      label: Keywords
+      min_count: null
+      max_count: null
+    highlights:
+      required: false
+      min_count: null
+      max_count: null
+      max_chars_each: null
+    subject_classification:
+      required: false
+      scheme: null
+
+  structure:
+    required_sections: [Introduction, Conclusion, References]
+    enforce_order: true
+    max_heading_depth: 3
+    section_aliases:
+      Introduction: [Intro, Background and Motivation]
+      Related Work: [Literature Review, Literature Survey, Background, Prior Work, Related Studies, State of the Art]
+      Methodology: [Methods, Method, Materials and Methods, Proposed Method, Proposed Approach, Approach, System Design, Proposed System]
+      Results: [Experiments, Experimental Results, Evaluation, Experimental Evaluation, Results and Discussion, Findings]
+      Discussion: [Results and Discussion, Analysis]
+      Conclusion: [Conclusions, Conclusion and Future Work, Conclusions and Future Work, Summary and Conclusion, Concluding Remarks]
+      References: [Bibliography, Works Cited, Literature Cited]
+
+  limits:
+    max_pages: null
+    max_words: null
+    max_figures: null
+    max_tables: null
+    max_references: null
+
+  citations:
+    style: numeric
+    reference_format: generic
+
+  submission:
+    double_blind: false
+    line_numbers: false
+
+  mandatory_statements: []
+  guidance: []

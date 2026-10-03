@@ -1,0 +1,51 @@
+\documentclass{llncs}
+
+%% ── Springer LNCS Packages ──────────────────────────────────
+<% for pkg in packages %>
+\usepackage{<< pkg >>}
+<% endfor %>
+
+%% ── Begin Document ───────────────────────────────────────────
+\begin{document}
+
+\title{<< plan.document_title | replace('&', '\\&') | replace('%', '\\%') | replace('_', '\\_') >>}
+
+<% if plan.authors %>
+\author{<< plan.authors | join(' \\and ') >>}
+<% endif %>
+
+<% if plan.affiliations %>
+\institute{<< plan.affiliations | join(' \\and ') >>}
+<% endif %>
+
+\maketitle
+
+<% for section in sections %>
+<% if section.heading | lower == 'abstract' %>
+\begin{abstract}
+<< section.content_summary if section.content_summary else '' >>
+\end{abstract}
+
+<% if plan.keywords %>
+\keywords{<< plan.keywords | map('latex_escape') | join(', ') >>}
+<% endif %>
+<% else %>
+<% if section.level == 1 %>
+\section{<< section.heading | replace('&', '\\&') | replace('%', '\\%') | replace('_', '\\_') >>}
+<% elif section.level == 2 %>
+\subsection{<< section.heading | replace('&', '\\&') | replace('%', '\\%') | replace('_', '\\_') >>}
+<% elif section.level == 3 %>
+\subsubsection{<< section.heading | replace('&', '\\&') | replace('%', '\\%') | replace('_', '\\_') >>}
+<% endif %>
+
+<< section.content_summary if section.content_summary else '' >>
+
+<% endif %>
+<% endfor %>
+
+<< raw_text | replace('&', '\\&') | replace('%', '\\%') >>
+
+\bibliographystyle{splncs04}
+\bibliography{references}
+
+\end{document}

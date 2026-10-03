@@ -1,0 +1,195 @@
+"""
+config.py — Single Source of Application Configuration
+=========================================================
+All configurable values of the backend live in this one file.
+
+Two kinds of settings are kept deliberately separate:
+
+1. SECRETS (API keys, database URL, storage credentials)
+   → read ONLY from `backend/.env` or real environment variables.
+   → no secret defaults are ever committed to code.
+
+2. APPLICATION CONFIGURATION (provider choice, models, timeouts, paths,
+   backends, limits, CORS, ...)
+   → defaults are defined here, grouped by concern.
+   → any value can be overridden per environment WITHOUT code changes
+     using the nested form ``GROUP__FIELD=value``, e.g.::
+
+         LLM__PROVIDER=openai
+         COMPILER__BACKEND=remote
+         APP__CORS_ORIGINS='["http://localhost:3000"]'
+
+Every other module receives configuration through ``get_settings()`` or
+by injection (see app/container.py) — nothing else in the codebase should
+call ``os.environ`` or hard-code these values.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# backend/ directory — used to resolve .env and relative paths no matter
+# which working directory the server is started from.
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+ENV_FILE = BACKEND_DIR / ".env"
+
+LLMProviderName = Literal["groq", "openai", "anthropic", "gemini"]
+
+
+# ════════════════════════════════════════════════════════════
+# Application configuration groups (non-secret)
+# ════════════════════════════════════════════════════════════
+
+
+class AppSettings(BaseModel):
+    """General service settings."""
+
+    name: str = "Sankalan Formatting Agent"
+    description: str = "Formatting Agent of Sankalan 2.0 — journal-aware paper formatting"
+    version: str = "2.0.0"
+    environment: Literal["development", "staging", "production"] = "development"
+    api_prefix: str = "/api"
+    ws_prefix: str = "/ws"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    log_format: str = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
+    )
+
+
+class ProviderModels(BaseModel):
+    """Default model identifier per LLM provider."""
+
+    groq: str = "openai/gpt-oss-120b"
+    openai: str = "gpt-4o-mini"
+    anthropic: str = "claude-sonnet-5-5"
+    gemini: str = "gemini-2.5-flash"
+
+
+class LLMSettings(BaseModel):
+    """LLM provider selection and generation parameters."""
+
+    provider: LLMProviderName = "groq"
+    models: ProviderModels = Field(default_factory=ProviderModels)
+    temperature: float = 0.1
+    max_tokens: int = 4096
+    request_timeout_seconds: int = 120
+    max_retries: int = 2
+
+
+class DatabaseSettings(BaseModel):
+    """Persistence backend. The connection URL itself is a secret (.env)."""
+
+    backend: Literal["memory", "postgres"] = "memory"
+    pool_min_size: int = 1
+    pool_max_size: int = 10
+
+
+class StorageBuckets(BaseModel):
+    """Logical bucket names for artifacts."""
+
+    papers: str = "papers"    # immutable original uploads (V1)
+    outputs: str = "outputs"  # generated versions: .tex / .pdf / .docx
+
+
+class StorageSettings(BaseModel):
+    """Artifact storage backend. Credentials are secrets (.env)."""
+
+    backend: Literal["local", "minio"] = "local"
+    local_path: str = "storage"  # relative paths resolve against backend/
+    minio_endpoint: str = "localhost:9000"
+    # Endpoint embedded in URLs handed to browsers (may differ inside Docker)
+    minio_public_endpoint: str = ""
+    minio_secure: bool = False
+    minio_region: str = "us-east-1"
+    buckets: StorageBuckets = Field(default_factory=StorageBuckets)
+    presigned_url_expiry_seconds: int = 3600
+
+    @property
+    def resolved_local_path(self) -> Path:
+        path = Path(self.local_path)
+        return path if path.is_absolute() else BACKEND_DIR / path
+
+
+class CompilerSettings(BaseModel):
+    """LaTeX compilation backend."""
+
+    backend: Literal["local", "remote"] = "local"
+    remote_url: str = "http://localhost:8080/compile"
+    lualatex_path: str = "lualatex"
+    timeout_seconds: int = 60
+    passes: int = 2
+
+
+class JournalSettings(BaseModel):
+    """Layered journal requirement profiles (see app/journals/profiles/)."""
+
+    profiles_dir: str = "app/journals/profiles"  # relative paths resolve against backend/
+    default_profile: str = "generic"
+    validate_on_startup: bool = True  # resolve every profile at boot; fail fast on bad data
+
+    @property
+    def resolved_profiles_dir(self) -> Path:
+        path = Path(self.profiles_dir)
+        return path if path.is_absolute() else BACKEND_DIR / path
+
+
+# ════════════════════════════════════════════════════════════
+# Root settings object
+# ════════════════════════════════════════════════════════════
+
+
+class Settings(BaseSettings):
+    """
+    Root settings. Secrets are top-level fields (read from .env by their
+    plain names, e.g. GROQ_API_KEY). Application configuration is grouped
+    into nested sections overridable with GROUP__FIELD.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=ENV_FILE,
+        env_file_encoding="utf-8",
+        env_nested_delimiter="__",
+        extra="ignore",
+    )
+
+    # ── Secrets (.env only — never give these real defaults) ──
+    groq_api_key: Optional[SecretStr] = None
+    openai_api_key: Optional[SecretStr] = None
+    anthropic_api_key: Optional[SecretStr] = None
+    gemini_api_key: Optional[SecretStr] = None
+    database_url: Optional[SecretStr] = None
+    minio_access_key: Optional[SecretStr] = None
+    minio_secret_key: Optional[SecretStr] = None
+
+    # ── Application configuration ─────────────────────────────
+    app: AppSettings = Field(default_factory=AppSettings)
+    llm: LLMSettings = Field(default_factory=LLMSettings)
+    database: DatabaseSettings = Field(default_factory=DatabaseSettings)
+    storage: StorageSettings = Field(default_factory=StorageSettings)
+    compiler: CompilerSettings = Field(default_factory=CompilerSettings)
+    journals: JournalSettings = Field(default_factory=JournalSettings)
+
+    # ── Convenience accessors ─────────────────────────────────
+
+    def llm_api_key(self, provider: Optional[LLMProviderName] = None) -> Optional[str]:
+        """Plain-text API key for the given (or active) provider, if set."""
+        provider = provider or self.llm.provider
+        secret: Optional[SecretStr] = getattr(self, f"{provider}_api_key")
+        return secret.get_secret_value() if secret else None
+
+    def llm_model(self, provider: Optional[LLMProviderName] = None) -> str:
+        """Configured model identifier for the given (or active) provider."""
+        provider = provider or self.llm.provider
+        return getattr(self.llm.models, provider)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Cached settings instance. Call ``get_settings.cache_clear()`` in tests."""
+    return Settings()

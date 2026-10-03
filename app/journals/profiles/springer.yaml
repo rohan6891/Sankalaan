@@ -1,0 +1,64 @@
+id: springer
+name: Springer Nature
+publisher: Springer Nature
+extends: base
+version: "2026.10"
+description: Springer Nature journals (sn-jnl) and LNCS proceedings (llncs) — single column, numeric citations.
+source_url: https://www.springernature.com/gp/authors/campaigns/latex-author-support
+default_article_type: journal
+
+requirements:
+  layout:
+    columns: 1
+    font_size_pt: 10
+    margins: null
+  front_matter:
+    keywords:
+      required: true
+  citations:
+    style: numeric
+    reference_format: Springer
+
+article_types:
+  journal:
+    label: Journal article
+    description: Original research article for a Springer Nature journal (sn-jnl template).
+    requirements:
+      template:
+        template: springer-nature.tex.j2
+        document_class: sn-jnl
+        class_options: [sn-mathphys-num]
+        packages: [amsmath, amssymb, graphicx, booktabs]
+        bibliography_style: sn-mathphys-num
+      front_matter:
+        keywords:
+          min_count: 4
+          max_count: 6
+      mandatory_statements:
+        - funding
+        - competing_interests
+        - ethics_approval
+        - consent
+        - data_availability
+        - code_availability
+        - author_contributions
+      guidance:
+        - Include a 'Declarations' section covering all mandatory statements (write 'Not applicable' where relevant).
+        - Most Springer Nature journals limit the abstract to 150–250 words — check the journal's submission guidelines.
+  lncs:
+    label: LNCS proceedings paper
+    description: Lecture Notes in Computer Science conference paper (llncs class).
+    requirements:
+      template:
+        template: springer-lncs.tex.j2
+        document_class: llncs
+        class_options: []
+        packages: [amsmath, amssymb, graphicx, booktabs]
+        bibliography_style: splncs04
+      front_matter:
+        abstract:
+          min_words: 150
+          max_words: 250
+      guidance:
+        - Do not modify the llncs layout (margins, fonts, heading styles).
+        - Page limits are set by the conference — commonly 12–16 pages including references.
