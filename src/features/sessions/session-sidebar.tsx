@@ -6,7 +6,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { IconButton } from "@/components/common/icon-button";
-import { Logo, LogoMark } from "@/components/common/logo";
 import { ThemeToggle } from "@/components/common/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -42,8 +41,7 @@ export function SessionSidebar({ activeSessionId, side }: Props) {
 
   if (collapsed) {
     return (
-      <aside className={cn("flex w-12 shrink-0 flex-col items-center gap-2 bg-sidebar py-3", border)}>
-        <LogoMark />
+      <aside className={cn("flex w-12 shrink-0 flex-col items-center gap-2 bg-sidebar py-2", border)}>
         <IconButton label="Expand sidebar" side="right" onClick={() => setCollapsed(false)}><CollapseIcon /></IconButton>
         <IconButton label="New paper" side="right" onClick={() => router.push("/")}><Plus /></IconButton>
       </aside>
@@ -52,9 +50,9 @@ export function SessionSidebar({ activeSessionId, side }: Props) {
 
   return (
     <aside style={{ width: appConfig.ui.sidebarWidthPx }} className={cn("flex shrink-0 flex-col bg-sidebar text-sidebar-foreground", border)}>
-      <header className="flex h-12 items-center justify-between px-3">
-        <Logo />
-        <IconButton label="Collapse sidebar" onClick={() => setCollapsed(true)}><CollapseIcon /></IconButton>
+      {/* the toggle sits where the collapsed rail's toggle is, so it doesn't jump */}
+      <header className={cn("flex h-12 items-center px-2", side === "left" ? "justify-start" : "justify-end")}>
+        <IconButton label="Collapse sidebar" side={side === "left" ? "right" : "left"} onClick={() => setCollapsed(true)}><CollapseIcon /></IconButton>
       </header>
       <div className="px-3 pb-2">
         <Button variant="outline" className="w-full justify-start" onClick={() => router.push("/")}>

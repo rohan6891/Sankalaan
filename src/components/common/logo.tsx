@@ -1,7 +1,6 @@
 import { cn } from "@/lib/utils";
-import { appConfig } from "@/config/app.config";
 
-/** The Sankalan mark: a manuscript page in a two-column journal layout (matches app/icon.svg). */
+/** The agent's avatar in the chat: a manuscript page in a two-column journal layout. */
 export function LogoMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 64 64" aria-hidden className={cn("size-6 shrink-0", className)}>
@@ -20,14 +19,5 @@ export function LogoMark({ className }: { className?: string }) {
         <rect x="34" y="45" width="5" height="2" rx="1" />
       </g>
     </svg>
-  );
-}
-
-export function Logo({ className }: { className?: string }) {
-  return (
-    <div className={cn("flex items-center gap-2", className)}>
-      <LogoMark />
-      <span className="font-serif text-lg leading-none tracking-tight">{appConfig.app.name}</span>
-    </div>
   );
 }

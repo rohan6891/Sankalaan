@@ -11,7 +11,7 @@ const mono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 const serif = Newsreader({ variable: "--font-serif-display", subsets: ["latin"], style: ["normal", "italic"] });
 
 export const metadata: Metadata = {
-  title: `${appConfig.app.name} — ${appConfig.app.tagline}`,
+  title: appConfig.app.name,
   description: appConfig.app.description,
 };
 

@@ -5,7 +5,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { mutate } from "swr";
 
-import { LogoMark } from "@/components/common/logo";
 import { keys } from "@/hooks/keys";
 import { useSystem } from "@/hooks/use-catalog";
 import { sessionsApi } from "@/lib/api";
@@ -52,8 +51,7 @@ export function NewPaperView() {
     <div className="flex h-full flex-col items-center justify-center px-4">
       <div className="w-full max-w-2xl space-y-8">
         <div className="space-y-3 text-center">
-          <LogoMark className="mx-auto size-10" />
-          <h1 className="font-serif text-4xl tracking-tight">Format your paper for any journal.</h1>
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Format your paper for any journal.</h1>
           <p className="text-sm text-muted-foreground">
             Your words stay yours — the agent applies the journal&apos;s rules and asks when something is missing.
           </p>

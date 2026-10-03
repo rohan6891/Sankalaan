@@ -22,7 +22,6 @@ const BACKEND_WS_URL = stripTrailingSlash(
 export const appConfig = {
   app: {
     name: "Sankalan",
-    tagline: "Formatting Agent",
     description: "Journal-aware formatting of research papers — pick a journal, chat with the agent, edit and compile LaTeX in the browser.",
   },
 
