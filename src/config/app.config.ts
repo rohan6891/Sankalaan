@@ -13,9 +13,10 @@
 const stripTrailingSlash = (url: string) => url.replace(/\/+$/, "");
 
 // ── Environment-specific (from .env.local) ───────────────────────────────
-const BACKEND_URL = stripTrailingSlash(process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000");
+// `||`, not `??`: an empty variable (e.g. an unset Docker build arg) means "use the default"
+const BACKEND_URL = stripTrailingSlash(process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000");
 const BACKEND_WS_URL = stripTrailingSlash(
-  process.env.NEXT_PUBLIC_BACKEND_WS_URL ?? BACKEND_URL.replace(/^http/, "ws"),
+  process.env.NEXT_PUBLIC_BACKEND_WS_URL || BACKEND_URL.replace(/^http/, "ws"),
 );
 
 export const appConfig = {
@@ -54,6 +55,8 @@ export const appConfig = {
     fontSize: 13,
     wordWrap: "on" as const,
     themes: { light: "vs", dark: "vs-dark" },
+    /** Monaco is served by this app (scripts/copy-monaco.mjs), never from a CDN. */
+    monacoBasePath: "/monaco/vs",
   },
 
   timing: {

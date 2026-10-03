@@ -1,0 +1,9 @@
+node_modules
+.next
+public/monaco
+.env*
+!.env.example
+Dockerfile
+.dockerignore
+*.tsbuildinfo
+npm-debug.log*

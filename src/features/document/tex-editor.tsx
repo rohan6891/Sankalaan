@@ -1,6 +1,6 @@
 "use client";
 
-import Editor, { type OnMount } from "@monaco-editor/react";
+import Editor, { loader, type OnMount } from "@monaco-editor/react";
 import { CircleAlert, FileCode, LoaderCircle, Play, RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -15,6 +15,8 @@ import { useVersionTex } from "@/hooks/use-version-content";
 import { versionsApi } from "@/lib/api";
 import { useTheme } from "@/hooks/use-theme";
 import type { DocumentVersion, LatexDiagnostics } from "@/types/api";
+
+loader.config({ paths: { vs: appConfig.editor.monacoBasePath } }); // same origin — works offline, no third party
 
 interface Props {
   sessionId: string;

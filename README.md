@@ -32,7 +32,13 @@ npm install
 npm run dev                     # http://localhost:3000
 ```
 
-Also: `npm run build`, `npm run lint`, `npx tsc --noEmit`.
+Also: `npm run build`, `npm run lint`, `npx tsc --noEmit`. The whole stack
+(UI, API, compiler, PostgreSQL, MinIO) runs with `docker compose up -d --build`
+from the repository root — see [../README.md](../README.md). The `Dockerfile`
+builds a standalone Next.js server; `NEXT_PUBLIC_BACKEND_URL` is a build argument.
+
+The LaTeX editor (Monaco) is served by the app itself: `scripts/copy-monaco.mjs`
+copies it to `public/monaco` before `dev` and `build` — no CDN at runtime.
 
 ## Configuration
 
