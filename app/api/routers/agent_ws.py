@@ -1,8 +1,9 @@
 """
-agent_ws.py — WebSocket endpoint for live formatting runs
+agent_ws.py — Live Formatting Agent runs over a WebSocket
 ============================================================
-Client → {"command": "format", "raw_text": ..., "journal_id"?, "article_type"?, "instructions"?}
-Server → {"type": "status"|"warning"|"error"|"result", "message": ..., "payload"?: FormattingOutcome}
+Client → {"command": "run", "instructions"?, "journal_id"?, "article_type"?}
+         {"command": "answer", "answers": {question_id: answer | null}}
+Server → WorkspaceEvent JSON: {"type": status|warning|questions|version|done|error, "message", "data"}
 """
 
 import logging
@@ -10,53 +11,45 @@ import logging
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
-from app.api.dependencies import DbDep, PipelineDep
+from app.api.dependencies import WorkspaceDep
 from app.documents.errors import DocumentError
 from app.formatting.errors import FormattingError
 from app.journals.errors import JournalError
-from app.services.formatting_pipeline import FormatRequest
+from app.services.errors import SessionNotFoundError, WorkspaceError
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["WebSockets"])
 
 # Errors the user can act on — reported to the client, the socket stays open
-_USER_ERRORS = (JournalError, DocumentError, FormattingError, ValidationError)
+_USER_ERRORS = (WorkspaceError, JournalError, DocumentError, FormattingError, ValidationError)
 
 
 @router.websocket("/agent/{session_id}")
-async def agent_websocket(websocket: WebSocket, session_id: str, db: DbDep, pipeline: PipelineDep) -> None:
+async def agent_websocket(websocket: WebSocket, session_id: str, workspace: WorkspaceDep) -> None:
     await websocket.accept()
-    if await db.get_session(session_id) is None:
-        await websocket.send_json({"type": "error", "message": "Session not found"})
+    try:
+        await workspace.get_session(session_id)
+    except SessionNotFoundError:
+        await websocket.send_json({"type": "error", "message": "Session not found", "data": {}})
         await websocket.close()
         return
 
     try:
         while True:
             data = await websocket.receive_json()
-            if data.get("command") != "format":
-                await websocket.send_json({"type": "error", "message": "Unknown command"})
-                continue
+            command = data.get("command")
             try:
-                request = FormatRequest(
-                    session_id=session_id,
-                    raw_text=data.get("raw_text", ""),
-                    journal_id=data.get("journal_id"),
-                    article_type=data.get("article_type"),
-                    instructions=data.get("instructions", ""),
-                )
-                async for event in pipeline.run(request):
-                    message = {"type": event.type, "message": event.message}
-                    if event.outcome is not None:
-                        message["payload"] = event.outcome.model_dump(mode="json")
-                    await websocket.send_json(message)
+                if command == "run":
+                    events = workspace.run(session_id, data.get("instructions", ""),
+                                           data.get("journal_id"), data.get("article_type"))
+                elif command == "answer":
+                    events = workspace.answer(session_id, data.get("answers") or {})
+                else:
+                    await websocket.send_json({"type": "error", "message": f"Unknown command '{command}'", "data": {}})
+                    continue
+                async for event in events:
+                    await websocket.send_json(event.model_dump(mode="json"))
             except _USER_ERRORS as exc:
-                await websocket.send_json({"type": "error", "message": str(exc)})
+                await websocket.send_json({"type": "error", "message": str(exc), "data": {}})
     except WebSocketDisconnect:
         logger.info("WebSocket disconnected for session %s", session_id)
-    except Exception as exc:
-        logger.exception("WebSocket error for session %s", session_id)
-        try:
-            await websocket.send_json({"type": "error", "message": str(exc)})
-        except Exception:
-            pass

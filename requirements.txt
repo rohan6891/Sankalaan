@@ -7,6 +7,9 @@ pydantic-settings>=2.5.0
 # ── LLM Orchestration (LangChain) ──────────────────────────
 langchain>=0.3.0
 langchain-core>=0.3.0
+langgraph>=1.0
+langgraph-checkpoint-postgres>=3.0
+psycopg[binary]>=3.2
 
 # ── LLM Providers (all abstracted behind AbstractLLMProvider) ──
 langchain-openai>=0.2.0

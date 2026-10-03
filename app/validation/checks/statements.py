@@ -24,5 +24,5 @@ class MandatoryStatementsCheck(FormattingCheck):
                 findings.append(self.fail(
                     f"Missing statement: {accepted[0]}.",
                     f"Add a section titled '{accepted[0]}' (write 'Not applicable' if it does not apply).",
-                    expected=" / ".join(accepted)))
+                    code=statement, expected=" / ".join(accepted)))
         return findings or [self.ok(f"All {len(ctx.requirements.mandatory_statements)} mandatory statements present.")]

@@ -32,10 +32,17 @@ app/
 │   │                #   limits, citations, statements, content (+ registry in __init__)
 │   ├── pdf_facts.py #   measures the compiled PDF once (pages, size, font, columns, text)
 │   └── validator.py #   runs checks by scope (text/layout → impact analysis), config policy
-├── agent/           # Formatting Agent (reasoning)
-├── services/        # Application services: one use case each (formatting_pipeline.py)
+├── agent/           # Formatting Agent — LangGraph workflow (reasoning)
+│   ├── graph.py     #   interpret → build → validate → plan_remedies ⇄ ask (interrupt) → finalize
+│   ├── remedies.py  #   failed check → question for the user → answer applied to the manuscript
+│   ├── instructions.py # free-text instructions → allow-listed layout settings (conflicts are asked)
+│   ├── assistant.py #   content edits ONLY with consent (e.g. shorten abstract)
+│   └── factory.py   #   agent + checkpointer (memory / PostgreSQL: paused runs survive restarts)
+├── versions/        # Immutable document versions: files → storage, metadata → repository
+├── services/        # Application services — formatting_service.py: sessions, uploads, runs,
+│                    #   answers, recompiles; persists messages + versions around the agent
 ├── storage/         # Artifact storage (local / MinIO)      — factory.py picks backend
-├── db/              # Session repository (memory / Postgres) — factory.py picks backend
+├── db/              # Workspace repository: sessions, chat messages, versions (memory / Postgres)
 ├── schemas/         # Pydantic contracts between components
 └── api/             # HTTP + WebSocket adapters (thin; no wiring, no globals)
     ├── routers/     #   one module per resource: journals, documents, sessions, formatting,
@@ -79,4 +86,10 @@ python -m venv venv && ./venv/Scripts/pip install -r requirements-dev.txt
 ./venv/Scripts/python -m pytest -v
 # real PDF compilation against the latex-compiler service (skipped if unreachable)
 LATEX_SERVICE_URL=http://localhost:8080 ./venv/Scripts/python -m pytest -m integration
+# PostgreSQL repository + checkpoint-survival tests
+TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/sankalan ./venv/Scripts/python -m pytest tests/db tests/agent
+./venv/Scripts/python -m pyflakes app tests
 ```
+
+> The PostgreSQL checkpointer uses psycopg's async driver, which needs a selector event
+> loop on Windows; run it in Docker (Linux) or keep `agent.checkpointer = "memory"` locally.

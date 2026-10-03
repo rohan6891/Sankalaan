@@ -1,0 +1,260 @@
+"""
+graph.py — The Formatting Agent (LangGraph)
+==============================================
+
+    START → interpret ─(conflicts)→ ask → apply_answers ─┐
+               │                                          ▼
+               └──────────────────────────────────────▶ build → validate → plan_remedies
+                                                          ▲                   │      │
+                                   apply_answers ← ask ←──┼───(fixable)───────┘      │
+                                                                     (done / max rounds)
+                                                                                     ▼
+                                                                         finalize → END
+
+* The agent REASONS (what conflicts, what to ask, what an answer means);
+  tools EXECUTE (renderer, compiler, validator) — architecture §1.
+* `ask` pauses the run with LangGraph's interrupt(); the checkpointer keeps
+  the state until the user answers (even across restarts with PostgreSQL).
+* Persistence of versions/messages is NOT done here — see
+  services/formatting_service.py — so this graph can be embedded as a
+  subgraph of the full Sankalan workflow (`builder()`).
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any, AsyncIterator, Union
+
+from langgraph.config import get_stream_writer
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from app.agent.assistant import ContentAssistant
+from app.agent.events import AgentEvent
+from app.agent.instructions import SETTINGS, InstructionInterpreter
+from app.agent.questions import Answers, Question, QuestionOption, answered
+from app.agent.remedies import REMEDIES, RemedyContext
+from app.agent.state import FormattingState, diagnostics_of, manuscript_of, pending_of, report_of
+from app.agent.summary import summarize
+from app.formatting import CompileResult, DocumentRenderer, LatexCompiler
+from app.journals import JournalCatalog, JournalRequirements
+from app.journals.merge import deep_merge
+from app.validation import FormattingValidator, ValidationSubject
+
+SETTING_PREFIX = "setting:"
+FOLLOW_JOURNAL, FOLLOW_REQUEST = "journal", "request"
+
+
+@dataclass
+class AgentDependencies:
+    journals: JournalCatalog
+    renderer: DocumentRenderer
+    compiler: LatexCompiler
+    validator: FormattingValidator
+    interpreter: InstructionInterpreter
+    assistant: ContentAssistant
+    max_fix_rounds: int
+
+
+def _emit(type_: str, message: str, **data: Any) -> None:
+    get_stream_writer()({"type": type_, "message": message, "data": data})
+
+
+class FormattingAgent:
+    def __init__(self, deps: AgentDependencies, checkpointer: Any) -> None:
+        self._deps = deps
+        self._graph = self.builder().compile(checkpointer=checkpointer)
+
+    # ── graph definition ──────────────────────────────────────
+
+    def builder(self) -> StateGraph:
+        graph = StateGraph(FormattingState)
+        graph.add_node("interpret", self._interpret)
+        graph.add_node("ask", self._ask)
+        graph.add_node("apply_answers", self._apply_answers)
+        graph.add_node("build", self._build)
+        graph.add_node("validate", self._validate)
+        graph.add_node("plan_remedies", self._plan_remedies)
+        graph.add_node("finalize", self._finalize)
+
+        graph.add_edge(START, "interpret")
+        graph.add_conditional_edges("interpret", self._has_questions, {True: "ask", False: "build"})
+        graph.add_edge("ask", "apply_answers")
+        graph.add_edge("apply_answers", "build")
+        graph.add_edge("build", "validate")
+        graph.add_edge("validate", "plan_remedies")
+        graph.add_conditional_edges("plan_remedies", self._has_questions, {True: "ask", False: "finalize"})
+        graph.add_edge("finalize", END)
+        return graph
+
+    # ── public API ────────────────────────────────────────────
+
+    async def start(self, run_id: str, initial: FormattingState) -> AsyncIterator[AgentEvent]:
+        async for event in self._stream(initial, run_id):
+            yield event
+
+    async def resume(self, run_id: str, answers: Answers) -> AsyncIterator[AgentEvent]:
+        async for event in self._stream(Command(resume=answers), run_id):
+            yield event
+
+    async def state(self, run_id: str) -> FormattingState:
+        return (await self._graph.aget_state(self._config(run_id))).values
+
+    async def pending_questions(self, run_id: str) -> list[Question]:
+        snapshot = await self._graph.aget_state(self._config(run_id))
+        if not snapshot.interrupts:
+            return []
+        return [Question.model_validate(q) for q in snapshot.interrupts[0].value["questions"]]
+
+    # ── nodes ─────────────────────────────────────────────────
+
+    def _requirements(self, state: FormattingState) -> JournalRequirements:
+        return self._deps.journals.resolve(state["journal_id"], state["article_type"], state.get("overrides") or None)
+
+    async def _interpret(self, state: FormattingState) -> dict:
+        requirements = self._requirements(state)
+        update: dict[str, Any] = {
+            # normalise to the resolved journal / article type (e.g. the journal's default type)
+            "journal_id": requirements.profile_id, "article_type": requirements.article_type,
+            "overrides": state.get("overrides", {}), "asked": [], "notes": [],
+            "rounds": 0, "pending": [], "answers": {},
+        }
+        instructions = state.get("instructions", "").strip()
+        if not instructions:
+            return update
+        _emit("status", "Reading your instructions...")
+        interpreted = await self._deps.interpreter.interpret(instructions, requirements)
+        questions, notes = [], []
+        for change in interpreted.changes:
+            setting = SETTINGS[change.setting]
+            try:
+                value = setting.parse(change.value)
+            except ValueError as exc:
+                notes.append(f"Ignored “{change.quote or change.value}”: {exc}.")
+                continue
+            current = setting.current(requirements)
+            if value == current:
+                notes.append(f"The {setting.label} is already {current}.")
+                continue
+            questions.append(Question(
+                id=f"{SETTING_PREFIX}{change.setting}", kind="choice",
+                prompt=f"{requirements.name} specifies {setting.label} = {current}, but you asked for {value}. Which should I use?",
+                reason=change.quote,
+                options=[QuestionOption(id=FOLLOW_JOURNAL, label=f"Follow the journal ({current})"),
+                         QuestionOption(id=FOLLOW_REQUEST, label=f"Use {value} anyway")],
+                recommended=FOLLOW_JOURNAL,
+                context={"setting": change.setting, "value": json.dumps(value)},
+            ).model_dump())
+        notes += [f"Not a formatting change, so I left it alone: {item}." for item in interpreted.out_of_scope]
+        return {**update, "pending": questions, "notes": notes}
+
+    async def _ask(self, state: FormattingState) -> dict:
+        questions = pending_of(state)
+        answers = interrupt({"questions": [q.model_dump() for q in questions]})
+        return {"answers": answers or {}, "asked": [*state.get("asked", []), *(q.id for q in questions)]}
+
+    async def _apply_answers(self, state: FormattingState) -> dict:
+        requirements = self._requirements(state)
+        ctx = RemedyContext(manuscript_of(state), requirements, self._deps.assistant)
+        overrides, notes = dict(state.get("overrides", {})), list(state.get("notes", []))
+        answers, fix_round = state.get("answers", {}), False
+        for question in pending_of(state):
+            answer = answered(answers, question)
+            if question.id.startswith(SETTING_PREFIX):
+                setting = SETTINGS[question.context["setting"]]
+                if answer == FOLLOW_REQUEST:
+                    value = json.loads(question.context["value"])
+                    overrides = deep_merge(overrides, setting.override(value))
+                    notes.append(f"Using {setting.label} = {value} as you asked (overrides the journal).")
+                else:
+                    notes.append(f"Kept the journal's {setting.label}.")
+                continue
+            fix_round = True
+            if answer is None:
+                notes.append(f"Skipped: {question.prompt}")
+                continue
+            _emit("status", f"Applying your answer: {question.prompt[:60]}")
+            ctx.manuscript, note = await REMEDIES[question.id.split(":")[0]].apply(question, answer, ctx)
+            notes.append(note)
+        return {
+            "manuscript": ctx.manuscript.model_dump(mode="json"),
+            "overrides": overrides,
+            "notes": notes,
+            "pending": [],
+            "answers": {},
+            "rounds": state.get("rounds", 0) + (1 if fix_round else 0),
+        }
+
+    async def _build(self, state: FormattingState) -> dict:
+        requirements = self._requirements(state)
+        _emit("status", f"Rendering for {requirements.name} ({requirements.article_type_label})...")
+        rendered = self._deps.renderer.render(manuscript_of(state), requirements)
+        _emit("status", f"Compiling with {rendered.engine}...")
+        result = await self._deps.compiler.compile(rendered.source, rendered.engine)
+        if not result.success:
+            _emit("warning", f"Compilation failed: {result.summary}")
+        return {
+            "latex_source": rendered.source,
+            "engine": rendered.engine,
+            "pdf": result.pdf,
+            "compiled": result.success,
+            "diagnostics": result.diagnostics.model_dump(mode="json"),
+        }
+
+    async def _validate(self, state: FormattingState) -> dict:
+        requirements = self._requirements(state)
+        build = CompileResult(success=state["compiled"], pdf=state.get("pdf"), diagnostics=diagnostics_of(state))
+        report = self._deps.validator.validate(
+            ValidationSubject(manuscript_of(state), requirements, state["latex_source"], build)
+        )
+        _emit("status", f"Validation {'passed' if report.passed else 'found issues'}: "
+                        f"{report.error_count} error(s), {report.warning_count} warning(s).",
+              error_count=report.error_count, warning_count=report.warning_count)
+        return {"report": report.model_dump(mode="json")}
+
+    async def _plan_remedies(self, state: FormattingState) -> dict:
+        report = report_of(state)
+        if report.passed or state.get("rounds", 0) >= self._deps.max_fix_rounds:
+            return {"pending": []}
+        ctx = RemedyContext(manuscript_of(state), self._requirements(state), self._deps.assistant)
+        by_check: dict[str, list] = {}
+        for failure in report.failures:
+            if failure.severity == "error" and failure.check_id in REMEDIES:
+                by_check.setdefault(failure.check_id, []).append(failure)
+        asked = set(state.get("asked", []))
+        questions = [
+            q for check_id, failures in by_check.items()
+            for q in REMEDIES[check_id].questions(failures, ctx) if q.id not in asked
+        ]
+        if questions:
+            _emit("status", f"I need {len(questions)} answer(s) from you to meet the journal's requirements.")
+        return {"pending": [q.model_dump() for q in questions]}
+
+    async def _finalize(self, state: FormattingState) -> dict:
+        summary = summarize(self._requirements(state), report_of(state), state.get("notes", []))
+        _emit("status", "Formatting run finished.")
+        return {"summary": summary}
+
+    @staticmethod
+    def _has_questions(state: FormattingState) -> bool:
+        return bool(state.get("pending"))
+
+    # ── streaming ─────────────────────────────────────────────
+
+    @staticmethod
+    def _config(run_id: str) -> dict:
+        return {"configurable": {"thread_id": run_id}}
+
+    async def _stream(self, graph_input: Union[FormattingState, Command], run_id: str) -> AsyncIterator[AgentEvent]:
+        config = self._config(run_id)
+        async for mode, chunk in self._graph.astream(graph_input, config, stream_mode=["custom", "updates"]):
+            if mode == "custom":
+                yield AgentEvent.model_validate(chunk)
+            elif "__interrupt__" in chunk:
+                questions = chunk["__interrupt__"][0].value["questions"]
+                yield AgentEvent(type="questions", message=f"{len(questions)} question(s) for you.",
+                                 data={"questions": questions})
+        snapshot = await self._graph.aget_state(config)
+        if not snapshot.next:
+            yield AgentEvent(type="done", message=snapshot.values.get("summary", ""))

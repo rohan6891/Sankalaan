@@ -21,6 +21,13 @@ from app.formatting.errors import (
     FormattingError,
     TemplateNotFoundError,
 )
+from app.services.errors import (
+    NoDocumentError,
+    NotAwaitingInputError,
+    SessionNotFoundError,
+    VersionNotFoundError,
+    WorkspaceError,
+)
 from app.journals.errors import (
     ArticleTypeNotFoundError,
     InvalidRequirementsError,
@@ -28,7 +35,7 @@ from app.journals.errors import (
     JournalNotFoundError,
 )
 
-_DOMAIN_ERRORS: tuple[type[Exception], ...] = (JournalError, DocumentError, FormattingError)
+_DOMAIN_ERRORS: tuple[type[Exception], ...] = (JournalError, DocumentError, FormattingError, WorkspaceError)
 
 _STATUS_CODES: dict[type[Exception], int] = {
     JournalNotFoundError: 404,
@@ -40,6 +47,10 @@ _STATUS_CODES: dict[type[Exception], int] = {
     TemplateNotFoundError: 500,
     CompilerUnavailableError: 503,
     ConversionError: 502,
+    SessionNotFoundError: 404,
+    VersionNotFoundError: 404,
+    NoDocumentError: 409,
+    NotAwaitingInputError: 409,
 }
 
 

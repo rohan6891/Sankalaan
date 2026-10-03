@@ -1,117 +1,62 @@
-"""
-memory.py — In-Memory Database Repository
-=============================================
-Zero-dependency development backend. All data lives in Python
-dicts and is lost on restart. Perfect for local development
-and testing without spinning up PostgreSQL.
-"""
+"""memory.py — In-process repository (development and tests; lost on restart)."""
 
-import uuid
-from datetime import datetime, timezone
-from typing import Optional
+from __future__ import annotations
 
-from app.db.base import BaseDatabaseRepository
-from app.schemas.session import SessionResponse, SessionState
-from app.schemas.formatting import FormattingPlan, CompilationResult
+from typing import Any, Optional
+
+from app.db.base import WorkspaceRepository
+from app.db.models import ChatMessage, DocumentVersion, Session, _now
 
 
-class InMemoryRepository(BaseDatabaseRepository):
-    """In-memory implementation of the database repository."""
-
+class InMemoryRepository(WorkspaceRepository):
     def __init__(self) -> None:
-        self._sessions: dict[str, dict] = {}
+        self._sessions: dict[str, Session] = {}
+        self._messages: dict[str, list[ChatMessage]] = {}
+        self._versions: dict[str, DocumentVersion] = {}
 
     async def initialize(self) -> None:
-        """No-op for in-memory storage."""
         pass
 
     async def close(self) -> None:
-        """No-op for in-memory storage."""
         pass
 
-    # ── Session Management ──────────────────────────────────
+    async def add_session(self, session: Session) -> Session:
+        self._sessions[session.id] = session.model_copy()
+        return session
 
-    async def create_session(
-        self,
-        journal_id: str,
-        article_type: str,
-        title: Optional[str] = None,
-    ) -> SessionResponse:
-        session_id = str(uuid.uuid4())
-        now = datetime.now(timezone.utc)
-        self._sessions[session_id] = {
-            "session_id": session_id,
-            "journal_id": journal_id,
-            "article_type": article_type,
-            "title": title,
-            "state": "initialized",
-            "current_latex": None,
-            "current_pdf_key": None,
-            "formatting_plans": [],
-            "compilation_history": [],
-            "created_at": now,
-            "updated_at": now,
-        }
-        return SessionResponse(
-            session_id=session_id,
-            journal_id=journal_id,
-            article_type=article_type,
-            title=title,
-            state="initialized",
-            created_at=now,
-            updated_at=now,
-        )
+    async def get_session(self, session_id: str) -> Optional[Session]:
+        session = self._sessions.get(session_id)
+        return session.model_copy() if session else None
 
-    async def get_session(self, session_id: str) -> Optional[SessionState]:
-        data = self._sessions.get(session_id)
-        if data is None:
-            return None
-        return SessionState(**data)
+    async def list_sessions(self, limit: int) -> list[Session]:
+        ordered = sorted(self._sessions.values(), key=lambda s: s.updated_at, reverse=True)
+        return [s.model_copy() for s in ordered[:limit]]
 
-    async def update_session_state(
-        self,
-        session_id: str,
-        state: str,
-        current_latex: Optional[str] = None,
-        current_pdf_key: Optional[str] = None,
-    ) -> None:
+    async def update_session(self, session_id: str, **changes: Any) -> Session:
         if session_id not in self._sessions:
-            raise ValueError(f"Session not found: {session_id}")
+            raise KeyError(session_id)
+        updated = self._sessions[session_id].model_copy(update={**changes, "updated_at": _now()})
+        self._sessions[session_id] = updated
+        return updated.model_copy()
 
-        self._sessions[session_id]["state"] = state
-        self._sessions[session_id]["updated_at"] = datetime.now(timezone.utc)
+    async def delete_session(self, session_id: str) -> None:
+        self._sessions.pop(session_id, None)
+        self._messages.pop(session_id, None)
+        self._versions = {k: v for k, v in self._versions.items() if v.session_id != session_id}
 
-        if current_latex is not None:
-            self._sessions[session_id]["current_latex"] = current_latex
-        if current_pdf_key is not None:
-            self._sessions[session_id]["current_pdf_key"] = current_pdf_key
+    async def add_message(self, message: ChatMessage) -> ChatMessage:
+        self._messages.setdefault(message.session_id, []).append(message)
+        return message
 
-    # ── Formatting Plans ────────────────────────────────────
+    async def list_messages(self, session_id: str) -> list[ChatMessage]:
+        return list(self._messages.get(session_id, []))
 
-    async def save_formatting_plan(
-        self,
-        session_id: str,
-        plan: FormattingPlan,
-    ) -> None:
-        if session_id not in self._sessions:
-            raise ValueError(f"Session not found: {session_id}")
+    async def add_version(self, version: DocumentVersion) -> DocumentVersion:
+        self._versions[version.id] = version
+        return version
 
-        self._sessions[session_id]["formatting_plans"].append(
-            plan.model_dump()
-        )
-        self._sessions[session_id]["updated_at"] = datetime.now(timezone.utc)
+    async def get_version(self, version_id: str) -> Optional[DocumentVersion]:
+        return self._versions.get(version_id)
 
-    # ── Compilation Versions ────────────────────────────────
-
-    async def add_compilation_version(
-        self,
-        session_id: str,
-        result: CompilationResult,
-    ) -> None:
-        if session_id not in self._sessions:
-            raise ValueError(f"Session not found: {session_id}")
-
-        self._sessions[session_id]["compilation_history"].append(
-            result.model_dump()
-        )
-        self._sessions[session_id]["updated_at"] = datetime.now(timezone.utc)
+    async def list_versions(self, session_id: str) -> list[DocumentVersion]:
+        return sorted((v for v in self._versions.values() if v.session_id == session_id), key=lambda v: v.number)

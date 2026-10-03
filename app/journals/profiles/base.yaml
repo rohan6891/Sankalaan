@@ -77,6 +77,8 @@ requirements:
       - Competing Interests
       - Conflict of Interest
       - Author Contributions
+      - Highlights
+      - CCS Concepts
     statement_headings:
       competing_interests: [Competing Interests, Declaration of Competing Interest, Conflict of Interest, Conflicts of Interest]
       author_contributions: [Author Contributions, CRediT Authorship Contribution Statement, CRediT Author Statement, Author Contribution]

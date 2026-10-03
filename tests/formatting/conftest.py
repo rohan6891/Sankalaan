@@ -2,16 +2,9 @@
 
 import pytest
 
-from app.config import JournalSettings, RenderingSettings
+from app.config import RenderingSettings
 from app.documents.models import Manuscript, Section
 from app.formatting.rendering.latex.renderer import LatexRenderer
-from app.journals.catalog import JournalCatalog
-from app.journals.repository import YamlJournalProfileRepository
-
-
-@pytest.fixture(scope="session")
-def catalog() -> JournalCatalog:
-    return JournalCatalog(YamlJournalProfileRepository(JournalSettings().resolved_profiles_dir), "generic")
 
 
 @pytest.fixture(scope="session")

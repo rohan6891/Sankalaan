@@ -43,6 +43,7 @@ class RequiredSectionsCheck(FormattingCheck):
                 f"Add a '{name}' section"
                 + (f" (also accepted: {', '.join(structure.section_aliases[name][:3])})."
                    if structure.section_aliases.get(name) else "."),
+                code="missing_section",
                 expected=name,
             )
             for name in missing

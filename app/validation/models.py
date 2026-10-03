@@ -40,6 +40,7 @@ class Finding(BaseModel):
 
     passed: bool
     message: str
+    code: Optional[str] = None  # machine-readable reason, e.g. 'too_long', 'missing_country'
     expected: Optional[str] = None
     actual: Optional[str] = None
     location: Optional[str] = None

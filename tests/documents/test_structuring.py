@@ -64,6 +64,23 @@ async def test_llm_outline_on_unstructured_sample(registry, structure, sample_te
     assert set(missing) <= {"abstract", "references", "1", "2"}
 
 
+async def test_anchor_without_its_heading_label_is_moved_back(registry, structure):
+    """LLMs sometimes copy the words AFTER the heading; the label must not leak into the previous part."""
+    text = b"Title here abstract we study x 1 introduction the fourth revolution 2 results it works references 1 a b 2020"
+    outline = LLMOutline(entries=[
+        OutlineEntry(kind="title", start_text="Title here"),
+        OutlineEntry(kind="abstract", start_text="we study x", label="abstract"),
+        OutlineEntry(kind="section", start_text="the fourth revolution", label="1 introduction", clean_heading="Introduction"),
+        OutlineEntry(kind="section", start_text="it works", label="2 results", clean_heading="Results"),
+        OutlineEntry(kind="references", start_text="1 a b 2020", label="references"),
+    ])
+    m = (await _processor(registry, LLMSectionDetector(StubLLMProvider(outline), 1000))
+         .process_file("a.txt", text, structure)).manuscript
+    assert m.abstract == "we study x"
+    assert [(s.heading, s.content) for s in m.sections] == [("Introduction", "the fourth revolution"), ("Results", "it works")]
+    assert m.title == "Title here"  # mixed case is the author's choice — kept
+
+
 async def test_unverifiable_items_fall_back_to_source_text(registry, structure):
     text = b"My Title\n\nalice smith, bob jones\n\n1 Intro\nBody here."
     outline = LLMOutline(entries=[

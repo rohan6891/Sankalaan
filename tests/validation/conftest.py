@@ -2,21 +2,14 @@
 
 import pytest
 
-from app.config import JournalSettings, ValidationSettings
+from app.config import ValidationSettings
 from app.documents.models import Manuscript, Section
 from app.formatting import CompileResult
 from app.formatting.compilation.log_parser import parse_latex_log
-from app.journals.catalog import JournalCatalog
-from app.journals.repository import YamlJournalProfileRepository
 from app.validation.pdf_facts import PdfFacts
 from app.validation.subject import ValidationContext, ValidationSubject
 
 BODY = "Edge caching cuts latency for video streams [1]. " * 10
-
-
-@pytest.fixture(scope="session")
-def catalog() -> JournalCatalog:
-    return JournalCatalog(YamlJournalProfileRepository(JournalSettings().resolved_profiles_dir), "generic")
 
 
 @pytest.fixture

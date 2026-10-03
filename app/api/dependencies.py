@@ -16,11 +16,10 @@ from starlette.requests import HTTPConnection
 
 from app.config import Settings
 from app.container import Container
-from app.db.base import BaseDatabaseRepository
 from app.documents import DocumentProcessor
 from app.formatting import DocumentConverter, DocumentRenderer, LatexCompiler
 from app.journals import JournalCatalog
-from app.services.formatting_pipeline import FormattingPipeline
+from app.services.formatting_service import FormattingService
 from app.storage.base import BaseArtifactStorage
 from app.validation import FormattingValidator
 
@@ -34,10 +33,6 @@ ContainerDep = Annotated[Container, Depends(get_container)]
 
 def get_settings_dep(container: ContainerDep) -> Settings:
     return container.settings
-
-
-def get_db(container: ContainerDep) -> BaseDatabaseRepository:
-    return container.repository
 
 
 def get_storage(container: ContainerDep) -> BaseArtifactStorage:
@@ -68,12 +63,11 @@ def get_validator(container: ContainerDep) -> FormattingValidator:
     return container.validator
 
 
-def get_pipeline(container: ContainerDep) -> FormattingPipeline:
-    return container.formatting_pipeline()
+def get_workspace(container: ContainerDep) -> FormattingService:
+    return container.workspace
 
 
 SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
-DbDep = Annotated[BaseDatabaseRepository, Depends(get_db)]
 StorageDep = Annotated[BaseArtifactStorage, Depends(get_storage)]
 JournalsDep = Annotated[JournalCatalog, Depends(get_journals)]
 DocumentsDep = Annotated[DocumentProcessor, Depends(get_documents)]
@@ -81,4 +75,4 @@ RendererDep = Annotated[DocumentRenderer, Depends(get_renderer)]
 CompilerDep = Annotated[LatexCompiler, Depends(get_compiler)]
 ConverterDep = Annotated[DocumentConverter, Depends(get_converter)]
 ValidatorDep = Annotated[FormattingValidator, Depends(get_validator)]
-PipelineDep = Annotated[FormattingPipeline, Depends(get_pipeline)]
+WorkspaceDep = Annotated[FormattingService, Depends(get_workspace)]

@@ -1,26 +1,67 @@
 """
-formatting.py — Run the formatting pipeline synchronously
-============================================================
-Same run as the WebSocket endpoint (agent_ws.py), but returns only the
-final outcome. Prefer the WebSocket for live progress.
+formatting.py — Paper upload and Formatting Agent runs (REST)
+================================================================
+POST /sessions/{id}/document   multipart `file` OR `text` → V1 (original) + structure report
+POST /sessions/{id}/runs       start the agent      → all events of the run
+POST /sessions/{id}/answers    answer its questions → all events until done / next questions
+
+The WebSocket (agent_ws.py) streams the same events live; these REST
+variants collect them and return them at once.
 """
 
-from fastapi import APIRouter, HTTPException
+from typing import Annotated, Any, Optional
 
-from app.api.dependencies import PipelineDep
-from app.services.formatting_pipeline import FormatRequest, FormattingOutcome, SessionNotFoundError
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel, Field
 
-router = APIRouter(tags=["Formatting"])
+from app.api.dependencies import WorkspaceDep
+from app.db.models import DocumentVersion
+from app.documents import StructuredDocument
+from app.services.events import WorkspaceEvent
+
+router = APIRouter(prefix="/sessions/{session_id}", tags=["Formatting"])
 
 
-@router.post("/format", response_model=FormattingOutcome)
-async def format_document(request: FormatRequest, pipeline: PipelineDep) -> FormattingOutcome:
-    outcome = None
-    try:
-        async for event in pipeline.run(request):
-            outcome = event.outcome or outcome
-    except SessionNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Session not found") from exc
-    if outcome is None:
-        raise HTTPException(status_code=500, detail="Formatting run produced no result")
-    return outcome
+class DocumentUploaded(BaseModel):
+    version: DocumentVersion
+    structure: StructuredDocument
+
+
+class RunRequest(BaseModel):
+    instructions: str = ""
+    journal_id: Optional[str] = None
+    article_type: Optional[str] = None
+
+
+class AnswerRequest(BaseModel):
+    answers: dict[str, Optional[str]] = Field(description="question id → answer text or option id (null = skip)")
+
+
+@router.post("/document", response_model=DocumentUploaded)
+async def upload_document(
+    session_id: str,
+    workspace: WorkspaceDep,
+    file: Annotated[Optional[UploadFile], File()] = None,
+    text: Annotated[Optional[str], Form()] = None,
+) -> DocumentUploaded:
+    if file is not None and file.filename:
+        version, structure = await workspace.add_document(session_id, file.filename, await file.read())
+    elif text and text.strip():
+        version, structure = await workspace.add_text(session_id, text)
+    else:
+        raise HTTPException(status_code=422, detail="Provide either a file or text")
+    return DocumentUploaded(version=version, structure=structure)
+
+
+async def _collect(events: Any) -> list[WorkspaceEvent]:
+    return [event async for event in events]
+
+
+@router.post("/runs", response_model=list[WorkspaceEvent])
+async def start_run(session_id: str, request: RunRequest, workspace: WorkspaceDep) -> list[WorkspaceEvent]:
+    return await _collect(workspace.run(session_id, request.instructions, request.journal_id, request.article_type))
+
+
+@router.post("/answers", response_model=list[WorkspaceEvent])
+async def answer(session_id: str, request: AnswerRequest, workspace: WorkspaceDep) -> list[WorkspaceEvent]:
+    return await _collect(workspace.answer(session_id, request.answers))

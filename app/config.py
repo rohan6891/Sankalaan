@@ -154,6 +154,22 @@ class ValidationSettings(BaseModel):
     severity_overrides: dict[str, Literal["error", "warning"]] = Field(default_factory=dict)
 
 
+class AgentSettings(BaseModel):
+    """Formatting Agent (LangGraph) behaviour."""
+
+    max_fix_rounds: int = 2  # question/answer rounds after validation before finishing
+    instruction_max_chars: int = 4000
+    # where paused runs (waiting for answers) are kept; postgres survives restarts
+    checkpointer: Literal["memory", "postgres"] = "memory"
+
+
+class WorkspaceSettings(BaseModel):
+    """Sessions shown in the workspace."""
+
+    default_session_title: str = "Untitled paper"
+    max_sessions_listed: int = 100
+
+
 class JournalSettings(BaseModel):
     """Layered journal requirement profiles (see app/journals/profiles/)."""
 
@@ -218,6 +234,8 @@ class Settings(BaseSettings):
     journals: JournalSettings = Field(default_factory=JournalSettings)
     documents: DocumentSettings = Field(default_factory=DocumentSettings)
     validation: ValidationSettings = Field(default_factory=ValidationSettings)
+    agent: AgentSettings = Field(default_factory=AgentSettings)
+    workspace: WorkspaceSettings = Field(default_factory=WorkspaceSettings)
 
     # ── Convenience accessors ─────────────────────────────────
 

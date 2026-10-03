@@ -30,6 +30,7 @@ from app.documents.structuring.splitting import (
 from app.documents.structuring.text_utils import (
     alnum_length,
     find_anchor,
+    label_start_before,
     normalize,
     same_words,
     smart_title,
@@ -87,6 +88,10 @@ class ManuscriptAssembler:
                 if boundary.offset is not None
                 else find_anchor(text, boundary.anchor, cursor)
             )
+            if position is not None and boundary.label:
+                # an anchor copied without its heading ('the fourth…' instead of
+                # '1 introduction the fourth…'): start the part at the label
+                position = label_start_before(text, position, boundary.label, floor=cursor) or position
             if position is None or position < cursor:
                 unmatched.append(boundary.anchor)
                 continue

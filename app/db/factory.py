@@ -2,7 +2,7 @@
 factory.py — Build the Configured Database Repository
 ========================================================
 Backend is selected by `settings.database.backend`. To add one:
-implement BaseDatabaseRepository and register a builder below.
+implement WorkspaceRepository and register a builder below.
 """
 
 from __future__ import annotations
@@ -10,16 +10,16 @@ from __future__ import annotations
 from typing import Callable
 
 from app.config import Settings
-from app.db.base import BaseDatabaseRepository
+from app.db.base import WorkspaceRepository
 
 
-def _build_memory(settings: Settings) -> BaseDatabaseRepository:
+def _build_memory(settings: Settings) -> WorkspaceRepository:
     from app.db.memory import InMemoryRepository
 
     return InMemoryRepository()
 
 
-def _build_postgres(settings: Settings) -> BaseDatabaseRepository:
+def _build_postgres(settings: Settings) -> WorkspaceRepository:
     from app.db.postgres import PostgresRepository
 
     if not settings.database_url:
@@ -33,12 +33,12 @@ def _build_postgres(settings: Settings) -> BaseDatabaseRepository:
     )
 
 
-_BUILDERS: dict[str, Callable[[Settings], BaseDatabaseRepository]] = {
+_BUILDERS: dict[str, Callable[[Settings], WorkspaceRepository]] = {
     "memory": _build_memory,
     "postgres": _build_postgres,
 }
 
 
-def build_repository(settings: Settings) -> BaseDatabaseRepository:
+def build_repository(settings: Settings) -> WorkspaceRepository:
     """Instantiate (but do not connect) the configured repository."""
     return _BUILDERS[settings.database.backend](settings)

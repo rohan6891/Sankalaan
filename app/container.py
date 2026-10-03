@@ -7,17 +7,19 @@ together from configuration. Everything else depends on abstractions.
 The container is framework-independent: the FastAPI app holds one in
 `app.state.container`, and a future workflow orchestrator (or a test,
 or a CLI) can build its own with `await Container.build(settings)` and
-use the Formatting Agent without any HTTP layer.
+use the Formatting Agent / FormattingService without any HTTP layer.
 """
 
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from contextlib import AsyncExitStack
+from dataclasses import dataclass, field
 
-from app.agent.formatting_agent import FormattingAgentService
+from app.agent import FormattingAgent
+from app.agent.factory import build_checkpointer, build_formatting_agent
 from app.config import Settings
-from app.db.base import BaseDatabaseRepository
+from app.db.base import WorkspaceRepository
 from app.db.factory import build_repository
 from app.documents import DocumentProcessor
 from app.documents.factory import build_document_processor
@@ -26,11 +28,12 @@ from app.formatting.factory import build_compiler, build_converter, build_render
 from app.journals import JournalCatalog
 from app.journals.factory import build_journal_catalog
 from app.llm import AbstractLLMProvider, build_llm_provider
-from app.services.formatting_pipeline import FormattingPipeline
+from app.services.formatting_service import FormattingService
 from app.storage.base import BaseArtifactStorage
 from app.storage.factory import build_storage
 from app.validation import FormattingValidator
 from app.validation.factory import build_validator
+from app.versions import VersionStore
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +44,7 @@ class Container:
 
     settings: Settings
     storage: BaseArtifactStorage
-    repository: BaseDatabaseRepository
+    repository: WorkspaceRepository
     llm_provider: AbstractLLMProvider
     journals: JournalCatalog
     documents: DocumentProcessor
@@ -49,51 +52,54 @@ class Container:
     compiler: LatexCompiler
     converter: DocumentConverter
     validator: FormattingValidator
+    versions: VersionStore
+    agent: FormattingAgent
+    workspace: FormattingService
+    _resources: AsyncExitStack = field(repr=False)
 
     @classmethod
     async def build(cls, settings: Settings) -> "Container":
         """Build every component from configuration and open connections."""
-        llm_provider = build_llm_provider(settings)
-        container = cls(
-            settings=settings,
-            storage=build_storage(settings),
-            repository=build_repository(settings),
-            llm_provider=llm_provider,
-            journals=build_journal_catalog(settings),
-            documents=build_document_processor(settings, llm_provider),
-            renderer=build_renderer(settings),
-            compiler=build_compiler(settings),
-            converter=build_converter(settings),
-            validator=build_validator(settings),
-        )
-        await container.repository.initialize()
+        resources = AsyncExitStack()
+        try:
+            llm_provider = build_llm_provider(settings)
+            storage = build_storage(settings)
+            repository = build_repository(settings)
+            await repository.initialize()
+            resources.push_async_callback(repository.close)
+
+            journals = build_journal_catalog(settings)
+            documents = build_document_processor(settings, llm_provider)
+            renderer, compiler = build_renderer(settings), build_compiler(settings)
+            validator = build_validator(settings)
+            versions = VersionStore(repository, storage, settings.storage.buckets.papers,
+                                    settings.storage.buckets.outputs)
+            agent = build_formatting_agent(
+                settings, await build_checkpointer(settings, resources), llm_provider,
+                journals, renderer, compiler, validator,
+            )
+            workspace = FormattingService(
+                repository=repository, versions=versions, journals=journals, documents=documents,
+                agent=agent, compiler=compiler, validator=validator,
+                max_sessions_listed=settings.workspace.max_sessions_listed,
+                default_title=settings.workspace.default_session_title,
+            )
+        except BaseException:
+            await resources.aclose()
+            raise
+
         logger.info(
-            "Container ready: storage=%s db=%s llm=%s compiler=%s journals=%d",
-            settings.storage.backend,
-            settings.database.backend,
-            llm_provider.describe(),
-            settings.compiler.backend,
-            len(container.journals.list_journals()),
+            "Container ready: storage=%s db=%s llm=%s compiler=%s checkpointer=%s journals=%d",
+            settings.storage.backend, settings.database.backend, llm_provider.describe(),
+            settings.compiler.backend, settings.agent.checkpointer, len(journals.list_journals()),
         )
-        return container
-
-    def formatting_agent(self) -> FormattingAgentService:
-        """A Formatting Agent bound to the configured LLM provider."""
-        return FormattingAgentService(llm_provider=self.llm_provider)
-
-    def formatting_pipeline(self) -> FormattingPipeline:
-        return FormattingPipeline(
-            repository=self.repository,
-            storage=self.storage,
-            output_bucket=self.settings.storage.buckets.outputs,
-            journals=self.journals,
-            documents=self.documents,
-            agent=self.formatting_agent(),
-            renderer=self.renderer,
-            compiler=self.compiler,
-            validator=self.validator,
+        return cls(
+            settings=settings, storage=storage, repository=repository, llm_provider=llm_provider,
+            journals=journals, documents=documents, renderer=renderer, compiler=compiler,
+            converter=build_converter(settings), validator=validator, versions=versions,
+            agent=agent, workspace=workspace, _resources=resources,
         )
 
     async def aclose(self) -> None:
-        """Release external resources (DB pools, ...)."""
-        await self.repository.close()
+        """Release external resources (DB pool, checkpointer connection, ...)."""
+        await self._resources.aclose()

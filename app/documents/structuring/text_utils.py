@@ -60,6 +60,20 @@ def find_anchor(text: str, anchor: str, start: int = 0, min_words: int = 3) -> O
     return None
 
 
+def label_start_before(text: str, position: int, label: str, floor: int = 0) -> Optional[int]:
+    """
+    If `label` (case/whitespace-insensitive) ends right before `position`,
+    return where the label starts; otherwise None.
+    """
+    window_start = max(floor, position - len(label) * 2 - 10)
+    window = text[window_start:position].rstrip()
+    found = find_anchor(window, label, 0, min_words=len(label.split()))
+    if found is None:
+        return None
+    rest = normalize(window[found:])
+    return window_start + found if rest == normalize(label) else None
+
+
 def strip_label(region: str, label: str) -> str:
     """Remove a leading heading label (e.g. 'Abstract—', '1 Introduction') from a region."""
     if not label.strip():

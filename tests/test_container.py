@@ -22,8 +22,9 @@ async def test_container_builds_without_fastapi(app_settings):
     container = await Container.build(app_settings)
     try:
         assert isinstance(container.storage, LocalArtifactStorage)
-        assert container.formatting_agent().provider_info == "Groq (openai/gpt-oss-120b)"
-        assert container.formatting_pipeline() is not None
+        assert container.llm_provider.describe() == "Groq (openai/gpt-oss-120b)"
+        session = await container.workspace.create_session(journal_id="ieee")  # usable without HTTP
+        assert (await container.workspace.get_session(session.id)).journal_id == "ieee"
     finally:
         await container.aclose()
 
@@ -67,4 +68,4 @@ def test_app_factory_applies_configuration(app_settings):
 
         # WebSocket route mounted under app.ws_prefix, dependencies resolved via container
         with client.websocket_connect("/ws/agent/unknown-session") as ws:
-            assert ws.receive_json() == {"type": "error", "message": "Session not found"}
+            assert ws.receive_json() == {"type": "error", "message": "Session not found", "data": {}}
