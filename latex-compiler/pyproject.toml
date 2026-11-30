@@ -1,0 +1,13 @@
+[project]
+name = "sankalan-latex-compiler"
+version = "0.1.0"
+description = "TeX Live + pandoc compilation service (/compile, /convert/docx, /capabilities)"
+requires-python = "==3.11.*"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "pydantic",
+]
+
+[tool.uv]
+package = false

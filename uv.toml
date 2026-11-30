@@ -1,0 +1,4 @@
+# uv settings shared by every Python service in this repo.
+# Prefer the system (python.org) interpreter: on Windows with Smart App Control,
+# venvs built from uv-managed Python builds are blocked from running.
+python-preference = "system"

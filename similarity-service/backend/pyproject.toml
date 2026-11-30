@@ -1,0 +1,46 @@
+[project]
+name = "sankalan-similarity-service"
+version = "0.1.0"
+description = "Sankalan similarity service: novelty / plagiarism analysis with SPECTER2 and Semantic Scholar"
+requires-python = "==3.13.*"
+dependencies = [
+    # ── Web framework & streaming ──
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "sse-starlette>=2.1.0",
+    "python-multipart>=0.0.9",
+    "pydantic>=2.7.0",
+    "pydantic-settings>=2.3.0",
+    # ── Task queue ──
+    "celery[redis]>=5.4.0",
+    "redis>=5.0.0",
+    # ── External APIs & PDF ──
+    "httpx>=0.27.0",
+    "groq>=0.9.0",
+    "PyMuPDF>=1.24.0",
+    # ── Machine learning (SPECTER2, CPU-only torch) ──
+    "torch>=2.3.0",
+    "transformers>=4.41.0",
+    "adapters>=1.0.0",
+    "numpy>=1.26.0",
+    # ── Utilities ──
+    "python-dotenv>=1.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.uv]
+package = false
+
+# CPU-only PyTorch on every platform (the default PyPI wheel for Linux pulls
+# several GB of CUDA libraries that this service never uses).
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

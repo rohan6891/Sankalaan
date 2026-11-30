@@ -1,4 +1,5 @@
-FROM python:3.11-slim
+# Base pinned by digest for reproducible builds (refresh deliberately, then rebuild).
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 
 # TeX Live + publisher classes (IEEEtran, acmart, llncs, elsarticle live in
 # texlive-publishers) + fonts used by those classes + pandoc for DOCX export.

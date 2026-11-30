@@ -1,0 +1,9 @@
+# Shared lint configuration for every Python service (ruff finds this file by walking up).
+target-version = "py313"
+line-length = 120
+extend-exclude = ["old repos", "third_party"]
+
+[lint]
+# Pyflakes (unused imports/variables, undefined names) + syntax errors: the bar the code
+# already meets. Tighten rule by rule as modules are touched.
+select = ["F", "E9"]

@@ -1,0 +1,46 @@
+[project]
+name = "sankalan-backend"
+version = "0.1.0"
+description = "Sankalan core API: FastAPI, the LangGraph Formatting Agent and the workflow"
+readme = "README.md"
+requires-python = "==3.13.*"
+dependencies = [
+    # ── Web framework ──
+    "fastapi[standard]>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.5.0",
+    "python-multipart>=0.0.12",
+    "websockets>=13.0",
+    # ── LLM orchestration (all providers behind AbstractLLMProvider) ──
+    "langchain>=0.3.0",
+    "langchain-core>=0.3.0",
+    "langgraph>=1.0",
+    "langgraph-checkpoint-postgres>=3.0",
+    "langchain-openai>=0.2.0",
+    "langchain-groq>=0.2.0",
+    "langchain-anthropic>=0.2.0",
+    "langchain-google-genai>=2.0.0",
+    # ── Database & storage ──
+    "psycopg[binary]>=3.2",
+    "asyncpg>=0.30.0",
+    "boto3>=1.35.0",
+    # ── Utilities & document extraction ──
+    "python-dotenv>=1.0.0",
+    "jinja2>=3.1.0",
+    "pyyaml>=6.0",
+    "aiofiles>=24.0.0",
+    "python-docx>=1.1",
+    "pymupdf>=1.24",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+# An application, not a library: uv installs its dependencies, not the project itself.
+package = false

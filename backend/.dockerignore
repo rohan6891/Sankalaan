@@ -1,4 +1,5 @@
 venv
+.venv
 storage
 tests
 .env*
