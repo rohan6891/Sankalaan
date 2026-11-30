@@ -5,6 +5,7 @@ All environment variables, API keys, and tunable constants are loaded here
 via Pydantic BaseSettings. Values are read from a `.env` file at the backend root.
 """
 
+from pydantic import Field
 from pydantic_settings import BaseSettings
 from functools import lru_cache
 
@@ -24,6 +25,13 @@ class Settings(BaseSettings):
     # ── Semantic Scholar ────────────────────────────────────────────────
     # Optional — unauthenticated access works but has lower rate limits.
     SEMANTIC_SCHOLAR_API_KEY: str = ""
+    # Minimum gap between ANY two Semantic Scholar requests (all endpoints,
+    # retries included). A key allows 1 request/second, so stay just above 1.0.
+    SEMANTIC_SCHOLAR_REQUEST_DELAY_SECONDS: float = Field(1.1, ge=0)
+    # On HTTP 429: retry up to this many attempts in total, waiting
+    # backoff × attempt seconds before each retry (3 s, 6 s, 9 s, ...).
+    SEMANTIC_SCHOLAR_MAX_RETRIES: int = Field(5, ge=1)
+    SEMANTIC_SCHOLAR_RETRY_BACKOFF_SECONDS: float = Field(3.0, ge=0)
 
     # ── SPECTER2 Model ──────────────────────────────────────────────────
     SPECTER2_BASE_MODEL: str = "allenai/specter2_base"

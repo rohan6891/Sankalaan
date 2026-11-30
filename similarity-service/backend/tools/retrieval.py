@@ -29,6 +29,7 @@ from groq import Groq
 
 from config import get_settings
 from models import CandidatePaper
+from tools.rate_limit import MinIntervalThrottle
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -37,6 +38,12 @@ settings = get_settings()
 @lru_cache(maxsize=1)
 def _client() -> Groq:
     return Groq(api_key=settings.GROQ_API_KEY)
+
+
+# ── Semantic Scholar pacing: one shared gap for every request (retries included) ──
+@lru_cache(maxsize=1)
+def _s2_throttle() -> MinIntervalThrottle:
+    return MinIntervalThrottle(settings.SEMANTIC_SCHOLAR_REQUEST_DELAY_SECONDS)
 
 # ── API Configuration ───────────────────────────────────────────────────
 _BASE_URL = "https://api.semanticscholar.org/graph/v1/paper/search"
@@ -171,8 +178,10 @@ def retrieve_candidates(
         for idx, query_text in enumerate(queries):
             query_label = "abstract" if idx == 0 else f"claim {idx}"
 
-            for attempt in range(1, 6):
+            max_attempts = settings.SEMANTIC_SCHOLAR_MAX_RETRIES
+            for attempt in range(1, max_attempts + 1):
                 try:
+                    _s2_throttle().wait()
                     response = http_client.get(
                         _BASE_URL,
                         params={
@@ -214,8 +223,8 @@ def retrieve_candidates(
                     break # Success!
 
                 except httpx.HTTPStatusError as e:
-                    if e.response.status_code == 429 and attempt < 5:
-                        wait_time = 3.0 * attempt
+                    if e.response.status_code == 429 and attempt < max_attempts:
+                        wait_time = settings.SEMANTIC_SCHOLAR_RETRY_BACKOFF_SECONDS * attempt
                         logger.warning("⚠️ Semantic Scholar 429 for %s. Retrying in %.1fs...", query_label, wait_time)
                         time.sleep(wait_time)
                         continue
@@ -232,10 +241,6 @@ def retrieve_candidates(
                         query_label, e,
                     )
                     break
-
-            if idx < len(queries) - 1:
-                # Sleep between successful queries to respect burst limits without API key
-                time.sleep(3.0)
 
     candidates = list(seen.values())
     logger.info("✅ Retrieval complete: %d unique candidate papers", len(candidates))

@@ -32,6 +32,8 @@ def _s2_paper(paper_id: str) -> dict:
     url = f"https://api.semanticscholar.org/graph/v1/paper/{paper_id}"
     key = os.environ.get("SEMANTIC_SCHOLAR_API_KEY")
     headers = {"x-api-key": key} if key else {}
+    # same pacing as the app: stay under the key's 1 request/second limit
+    time.sleep(float(os.environ.get("SEMANTIC_SCHOLAR_REQUEST_DELAY_SECONDS", "1.1")))
     for attempt in range(6):
         response = httpx.get(url, params={"fields": "title,abstract,embedding.specter_v2"},
                              headers=headers, timeout=30)
