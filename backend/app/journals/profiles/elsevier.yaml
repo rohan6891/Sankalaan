@@ -1,0 +1,57 @@
+id: elsevier
+name: Elsevier Journals
+publisher: Elsevier
+extends: base
+version: "2026.10"
+description: elsarticle class — single-column preprint, Highlights and CRediT statement required.
+source_url: https://www.elsevier.com/researcher/author/policies-and-guidelines
+default_article_type: research
+
+requirements:
+  template:
+    template: elsevier.tex.j2
+    document_class: elsarticle
+    class_options: [preprint, 12pt]
+    packages: [amsmath, amssymb, graphicx, booktabs]
+    bibliography_style: elsarticle-num
+  layout:
+    columns: 1
+    font_size_pt: 12
+    margins: null
+  front_matter:
+    abstract:
+      max_words: 250
+    keywords:
+      required: true
+      min_count: 1
+      max_count: 6
+    highlights:
+      required: true
+      min_count: 3
+      max_count: 5
+      max_chars_each: 85
+  citations:
+    style: numeric
+    reference_format: Elsevier (numbered)
+  submission:
+    line_numbers: true
+  mandatory_statements:
+    - competing_interests
+    - author_contributions
+    - data_availability
+    - funding
+  guidance:
+    - Highlights are 3–5 bullet points of at most 85 characters each (including spaces).
+    - Provide a CRediT author contribution statement and a declaration of competing interest.
+    - Some Elsevier journals allow up to 7 keywords or use author–year references — check the journal's Guide for Authors.
+
+article_types:
+  research:
+    label: Research article
+    description: Full-length original research article.
+  review:
+    label: Review article
+    description: Survey or review of a research area.
+    requirements:
+      structure:
+        required_sections: [Introduction, Conclusion, References]

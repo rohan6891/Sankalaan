@@ -1,0 +1,18 @@
+"""
+API routers — one module per resource.
+
+`rest_router` is mounted under `app.api_prefix`, `ws_router` under
+`app.ws_prefix` (both from config.py).
+"""
+
+from fastapi import APIRouter
+
+from app.api.routers import agent_ws, documents, formatting, journals, latex, sessions, system, validation, versions
+
+rest_router = APIRouter()
+for _module in (system, journals, sessions, formatting, versions, documents, latex, validation):
+    rest_router.include_router(_module.router)
+
+ws_router = agent_ws.router
+
+__all__ = ["rest_router", "ws_router"]

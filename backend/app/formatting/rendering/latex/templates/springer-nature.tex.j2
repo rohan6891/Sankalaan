@@ -1,0 +1,24 @@
+<#  springer-nature.tex.j2 — sn-jnl (Springer Nature template v3): \affil[n] labels, \abstract{} and \keywords{} commands. #>
+<% extends "_base.tex.j2" %>
+
+<% block frontmatter %>
+\title{<< title >>}
+<% if not anonymous %>
+<% for author in authors %>
+\author<% if author.affiliation_index %>[<< author.affiliation_index >>]<% endif %>{<< author.name >>}
+<% endfor %>
+<% for affiliation in affiliations %>
+\affil<% if authors and authors[0].affiliation_index %>[<< loop.index >>]<% endif %>{<< affiliation >>}
+<% endfor %>
+<% endif %>
+<% if abstract %>
+
+\abstract{<< abstract >>}
+<% endif %>
+<% if keywords %>
+
+\keywords{<< keywords | join(', ') >>}
+<% endif %>
+
+\maketitle
+<% endblock %>

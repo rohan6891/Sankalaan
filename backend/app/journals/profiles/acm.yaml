@@ -1,0 +1,54 @@
+id: acm
+name: ACM Conferences & Journals
+publisher: ACM
+extends: base
+version: "2026.10"
+description: acmart class — sigconf for proceedings, acmsmall for journals; CCS concepts required.
+source_url: https://www.acm.org/publications/proceedings-template
+default_article_type: conference
+
+requirements:
+  template:
+    template: acm.tex.j2
+    engine: pdflatex  # ACM's recommended engine; acmart's Libertine OTF fonts fail under LuaLaTeX
+    document_class: acmart
+    class_options: [sigconf]
+    packages: [booktabs]
+    bibliography_style: ACM-Reference-Format
+  layout:
+    columns: 2
+    font_family: Linux Libertine
+    font_size_pt: 9
+    paper: letter
+    margins: null
+  front_matter:
+    require_affiliation_country: true  # acmart: "No country present for an affiliation"
+    keywords:
+      required: true
+    subject_classification:
+      required: true
+      scheme: ACM CCS 2012
+      heading: CCS Concepts
+  citations:
+    style: numeric
+    reference_format: ACM
+  guidance:
+    - Provide CCS concepts from the 2012 ACM Computing Classification System.
+    - Do not change acmart margins, fonts or spacing; the class controls the layout.
+    - Page limits are set by each venue's call for papers.
+
+article_types:
+  conference:
+    label: Conference paper (sigconf)
+    description: Two-column ACM proceedings format.
+  journal:
+    label: Journal article (acmsmall)
+    description: Single-column format used by most ACM journals and Transactions.
+    requirements:
+      template:
+        class_options: [acmsmall]
+      layout:
+        columns: 1
+        font_size_pt: 10
+      citations:
+        style: author-year

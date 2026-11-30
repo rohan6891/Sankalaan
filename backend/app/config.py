@@ -1,0 +1,261 @@
+"""
+config.py — Single Source of Application Configuration
+=========================================================
+All configurable values of the backend live in this one file.
+
+Two kinds of settings are kept deliberately separate:
+
+1. SECRETS (API keys, database URL, storage credentials)
+   → read ONLY from `backend/.env` or real environment variables.
+   → no secret defaults are ever committed to code.
+
+2. APPLICATION CONFIGURATION (provider choice, models, timeouts, paths,
+   backends, limits, CORS, ...)
+   → defaults are defined here, grouped by concern.
+   → any value can be overridden per environment WITHOUT code changes
+     using the nested form ``GROUP__FIELD=value``, e.g.::
+
+         LLM__PROVIDER=openai
+         COMPILER__BACKEND=remote
+         APP__CORS_ORIGINS='["http://localhost:3000"]'
+
+Every other module receives configuration through ``get_settings()`` or
+by injection (see app/container.py) — nothing else in the codebase should
+call ``os.environ`` or hard-code these values.
+
+The defaults describe the integrated stack: PostgreSQL (sessions, versions,
+paused runs), MinIO (every stored file) and the LaTeX compiler service —
+`docker compose up` provides all three. Tests and quick experiments switch
+to the in-process backends explicitly (DATABASE__BACKEND=memory,
+STORAGE__BACKEND=local, AGENT__CHECKPOINTER=memory).
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# backend/ directory — used to resolve .env and relative paths no matter
+# which working directory the server is started from.
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+ENV_FILE = BACKEND_DIR / ".env"
+
+LLMProviderName = Literal["groq", "openai", "anthropic", "gemini"]
+
+
+# ════════════════════════════════════════════════════════════
+# Application configuration groups (non-secret)
+# ════════════════════════════════════════════════════════════
+
+
+class AppSettings(BaseModel):
+    """General service settings."""
+
+    name: str = "Sankalan Formatting Agent"
+    description: str = "Formatting Agent of Sankalan 2.0 — journal-aware paper formatting"
+    version: str = "2.0.0"
+    environment: Literal["development", "staging", "production"] = "development"
+    api_prefix: str = "/api"
+    ws_prefix: str = "/ws"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    log_format: str = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
+    )
+
+
+class ProviderModels(BaseModel):
+    """Default model identifier per LLM provider."""
+
+    groq: str = "openai/gpt-oss-120b"
+    openai: str = "gpt-4o-mini"
+    anthropic: str = "claude-sonnet-5-5"
+    gemini: str = "gemini-2.5-flash"
+
+
+class LLMSettings(BaseModel):
+    """LLM provider selection and generation parameters."""
+
+    provider: LLMProviderName = "groq"
+    models: ProviderModels = Field(default_factory=ProviderModels)
+    temperature: float = 0.1
+    max_tokens: int = 4096
+    request_timeout_seconds: int = 120
+    max_retries: int = 2
+
+
+class DatabaseSettings(BaseModel):
+    """Persistence backend. The connection URL itself is a secret (.env)."""
+
+    backend: Literal["memory", "postgres"] = "postgres"  # memory: tests / throwaway runs
+    pool_min_size: int = 1
+    pool_max_size: int = 10
+
+
+class StorageBuckets(BaseModel):
+    """Logical bucket names for artifacts."""
+
+    papers: str = "papers"    # immutable original uploads (V1)
+    outputs: str = "outputs"  # generated versions: .tex / .pdf / .docx
+
+
+class StorageSettings(BaseModel):
+    """Artifact storage backend. Credentials are secrets (.env)."""
+
+    backend: Literal["local", "minio"] = "minio"  # every file → MinIO; local: tests / offline only
+    local_path: str = "storage"  # relative paths resolve against backend/
+    minio_endpoint: str = "127.0.0.1:9000"  # IPv4 on purpose: compose binds host ports to 127.0.0.1
+    minio_secure: bool = False
+    minio_region: str = "us-east-1"
+    buckets: StorageBuckets = Field(default_factory=StorageBuckets)
+
+    @property
+    def resolved_local_path(self) -> Path:
+        path = Path(self.local_path)
+        return path if path.is_absolute() else BACKEND_DIR / path
+
+
+class RenderingSettings(BaseModel):
+    """Document rendering (journal templates)."""
+
+    templates_dir: str = "app/formatting/rendering/latex/templates"  # relative → backend/
+
+    @property
+    def resolved_templates_dir(self) -> Path:
+        path = Path(self.templates_dir)
+        return path if path.is_absolute() else BACKEND_DIR / path
+
+
+class CompilerSettings(BaseModel):
+    """LaTeX compilation + DOCX conversion (both run in the same place)."""
+
+    # remote = the latex-compiler Docker service; local = TeX Live/pandoc on this machine
+    backend: Literal["local", "remote"] = "remote"
+    service_url: str = "http://127.0.0.1:8080"
+    # local backend only: TeX engine name (chosen per journal profile) → executable
+    engine_paths: dict[str, str] = Field(
+        default_factory=lambda: {"lualatex": "lualatex", "pdflatex": "pdflatex", "xelatex": "xelatex"}
+    )
+    pandoc_path: str = "pandoc"  # local backend only
+    timeout_seconds: int = 60
+    passes: int = 2
+
+
+class ValidationSettings(BaseModel):
+    """Formatting validation thresholds and policy."""
+
+    min_content_coverage: float = 0.97  # share of manuscript words that must appear in the PDF
+    max_overfull_boxes: int = 5
+    font_size_tolerance_pt: float = 0.6
+    paper_size_tolerance_pt: float = 6.0
+    two_column_min_narrow_ratio: float = 0.6  # share of text blocks narrower than half a page
+    columns_min_blocks: int = 4  # fewer substantial text blocks → too little text to judge columns
+    disabled_checks: list[str] = Field(default_factory=list)  # check ids to skip
+    severity_overrides: dict[str, Literal["error", "warning"]] = Field(default_factory=dict)
+
+
+class AgentSettings(BaseModel):
+    """Formatting Agent (LangGraph) behaviour."""
+
+    max_fix_rounds: int = 2  # question/answer rounds after validation before finishing
+    instruction_max_chars: int = 4000
+    # where paused runs (waiting for answers) are kept; postgres survives restarts
+    checkpointer: Literal["memory", "postgres"] = "postgres"
+
+
+class WorkspaceSettings(BaseModel):
+    """Sessions shown in the workspace."""
+
+    default_session_title: str = "Untitled paper"
+    max_sessions_listed: int = 100
+
+
+class JournalSettings(BaseModel):
+    """Layered journal requirement profiles (see app/journals/profiles/)."""
+
+    profiles_dir: str = "app/journals/profiles"  # relative paths resolve against backend/
+    default_profile: str = "generic"
+    validate_on_startup: bool = True  # resolve every profile at boot; fail fast on bad data
+
+    @property
+    def resolved_profiles_dir(self) -> Path:
+        path = Path(self.profiles_dir)
+        return path if path.is_absolute() else BACKEND_DIR / path
+
+
+class DocumentSettings(BaseModel):
+    """Manuscript upload, extraction and structuring."""
+
+    max_upload_mb: int = 20
+    allowed_extensions: list[str] = Field(
+        default_factory=lambda: [".pdf", ".docx", ".tex", ".md", ".txt"]
+    )
+    # auto = rule-based first, LLM only when too few sections are found
+    section_detection: Literal["auto", "heuristic", "llm"] = "auto"
+    min_detected_sections: int = 2
+    llm_max_input_chars: int = 60_000
+
+
+# ════════════════════════════════════════════════════════════
+# Root settings object
+# ════════════════════════════════════════════════════════════
+
+
+class Settings(BaseSettings):
+    """
+    Root settings. Secrets are top-level fields (read from .env by their
+    plain names, e.g. GROQ_API_KEY). Application configuration is grouped
+    into nested sections overridable with GROUP__FIELD.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=ENV_FILE,
+        env_file_encoding="utf-8",
+        env_nested_delimiter="__",
+        extra="ignore",
+    )
+
+    # ── Secrets (.env only — never give these real defaults) ──
+    groq_api_key: Optional[SecretStr] = None
+    openai_api_key: Optional[SecretStr] = None
+    anthropic_api_key: Optional[SecretStr] = None
+    gemini_api_key: Optional[SecretStr] = None
+    database_url: Optional[SecretStr] = None
+    minio_access_key: Optional[SecretStr] = None
+    minio_secret_key: Optional[SecretStr] = None
+
+    # ── Application configuration ─────────────────────────────
+    app: AppSettings = Field(default_factory=AppSettings)
+    llm: LLMSettings = Field(default_factory=LLMSettings)
+    database: DatabaseSettings = Field(default_factory=DatabaseSettings)
+    storage: StorageSettings = Field(default_factory=StorageSettings)
+    rendering: RenderingSettings = Field(default_factory=RenderingSettings)
+    compiler: CompilerSettings = Field(default_factory=CompilerSettings)
+    journals: JournalSettings = Field(default_factory=JournalSettings)
+    documents: DocumentSettings = Field(default_factory=DocumentSettings)
+    validation: ValidationSettings = Field(default_factory=ValidationSettings)
+    agent: AgentSettings = Field(default_factory=AgentSettings)
+    workspace: WorkspaceSettings = Field(default_factory=WorkspaceSettings)
+
+    # ── Convenience accessors ─────────────────────────────────
+
+    def llm_api_key(self, provider: Optional[LLMProviderName] = None) -> Optional[str]:
+        """Plain-text API key for the given (or active) provider, if set."""
+        provider = provider or self.llm.provider
+        secret: Optional[SecretStr] = getattr(self, f"{provider}_api_key")
+        return secret.get_secret_value() if secret else None
+
+    def llm_model(self, provider: Optional[LLMProviderName] = None) -> str:
+        """Configured model identifier for the given (or active) provider."""
+        provider = provider or self.llm.provider
+        return getattr(self.llm.models, provider)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Cached settings instance. Call ``get_settings.cache_clear()`` in tests."""
+    return Settings()

@@ -1,0 +1,27 @@
+<#  article.tex.j2 — standard LaTeX article; class options derived from the layout rules. #>
+<% extends "_base.tex.j2" %>
+
+<% block documentclass %>
+<% set size = [font_size_pt ~ 'pt'] if font_size_pt in [10, 11, 12] else [] %>
+<% set cols = ['twocolumn'] if columns == 2 else [] %>
+\documentclass[<< (size + [paper ~ 'paper'] + cols + class_options) | join(',') >>]{<< document_class >>}
+<% endblock %>
+
+<% block frontmatter %>
+\title{<< title >>}
+<% if not anonymous and authors %>
+\author{<< authors | map(attribute='name') | join(', ') >><% for affiliation in affiliations %>\\ \small << affiliation >><% endfor %>}
+<% endif %>
+\date{}
+\maketitle
+<% if abstract %>
+
+\begin{abstract}
+<< abstract >>
+\end{abstract}
+<% endif %>
+<% if keywords %>
+
+\noindent\textbf{<< keywords_label >>:} << keywords | join(', ') >>
+<% endif %>
+<% endblock %>

@@ -1,0 +1,21 @@
+id: generic
+name: Generic Academic Paper
+publisher: Generic
+extends: base
+version: "2026.10"
+description: Plain LaTeX article — single column, 12 pt, 1.5 line spacing. Use when no venue is chosen yet.
+default_article_type: research
+
+requirements:
+  template:
+    packages: [lmodern, amsmath, amssymb, graphicx, booktabs, hyperref]
+  layout:
+    font_size_pt: 12
+    line_spacing: 1.5
+  structure:
+    required_sections: [Introduction, Methodology, Results, Conclusion, References]
+
+article_types:
+  research:
+    label: Research article
+    description: Original research paper with the standard IMRaD structure.

@@ -1,0 +1,28 @@
+<#  elsevier.tex.j2 — elsarticle: everything in a frontmatter environment; keywords separated by \sep. #>
+<% extends "_base.tex.j2" %>
+
+<% block frontmatter %>
+\begin{frontmatter}
+\title{<< title >>}
+<% if not anonymous %>
+<% for author in authors %>
+\author<% if author.affiliation_index %>[<< author.affiliation_index >>]<% endif %>{<< author.name >>}
+<% endfor %>
+<% for affiliation in affiliations %>
+\affiliation<% if authors and authors[0].affiliation_index %>[<< loop.index >>]<% endif %>{organization={<< affiliation >>}}
+<% endfor %>
+<% endif %>
+<% if abstract %>
+
+\begin{abstract}
+<< abstract >>
+\end{abstract}
+<% endif %>
+<% if keywords %>
+
+\begin{keyword}
+<< keywords | join(' \\sep ') >>
+\end{keyword}
+<% endif %>
+\end{frontmatter}
+<% endblock %>

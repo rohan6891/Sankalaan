@@ -1,0 +1,49 @@
+<#
+  _base.tex.j2 — shared layout for every journal template.
+  Jinja delimiters are customised (see renderer.py) so they never clash with LaTeX braces.
+  Child templates override only what their document class does differently.
+#>
+<% block documentclass %>
+\documentclass<% if class_options %>[<< class_options | join(',') >>]<% endif %>{<< document_class >>}
+<% endblock %>
+
+<% if margins %>
+\usepackage[<< margins >>]{geometry}
+<% endif %>
+<% if line_spacing != 1.0 %>
+\usepackage{setspace}
+\setstretch{<< line_spacing >>}
+<% endif %>
+<% if line_numbers %>
+\usepackage{lineno}
+<% endif %>
+<% for package in packages %>
+\usepackage{<< package >>}
+<% endfor %>
+<% block preamble %><% endblock %>
+
+\begin{document}
+<% if line_numbers %>
+\linenumbers
+<% endif %>
+
+<% block frontmatter %><% endblock %>
+
+<% for section in sections %>
+<% if section.command %>
+\<< section.command >>{<< section.heading >>}
+<% endif %>
+<< section.body >>
+
+<% endfor %>
+<% block references %>
+<% if references %>
+\begin{thebibliography}{<< references | length >>}
+<% for reference in references %>
+<< reference >>
+<% endfor %>
+\end{thebibliography}
+<% endif %>
+<% endblock %>
+
+\end{document}

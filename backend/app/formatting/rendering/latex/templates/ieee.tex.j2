@@ -1,0 +1,27 @@
+<#  ieee.tex.j2 — IEEEtran: shared author block in conference mode, \thanks affiliations in journal mode. #>
+<% extends "_base.tex.j2" %>
+
+<% block frontmatter %>
+\title{<< title >>}
+<% if not anonymous and authors %>
+<% if 'conference' in class_options %>
+\author{\IEEEauthorblockN{<< authors | map(attribute='name') | join(', ') >>}<% if affiliations %>
+\IEEEauthorblockA{<< affiliations | join(' \\\\ ') >>}<% endif %>}
+<% else %>
+\author{<< authors | map(attribute='name') | join(', ') >><% if affiliations %>\thanks{<< affiliations | join('; ') >>}<% endif %>}
+<% endif %>
+<% endif %>
+\maketitle
+<% if abstract %>
+
+\begin{abstract}
+<< abstract >>
+\end{abstract}
+<% endif %>
+<% if keywords %>
+
+\begin{IEEEkeywords}
+<< keywords | join(', ') >>
+\end{IEEEkeywords}
+<% endif %>
+<% endblock %>

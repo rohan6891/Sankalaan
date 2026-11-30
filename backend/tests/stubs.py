@@ -1,0 +1,104 @@
+"""Test doubles shared across test packages (no network, no TeX)."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Optional
+
+from app.agent.assistant import ContentAssistant
+from app.agent.instructions import InstructionInterpreter, InterpretedInstructions, RequestedChange
+from app.formatting import CompileResult, CompilerCapabilities, LatexCompiler
+from app.formatting.compilation.log_parser import parse_latex_log
+
+
+class StubLLMProvider:
+    """Returns a fixed structured output — tests LLM-path logic without a network."""
+
+    def __init__(self, output=None, error: Exception | None = None) -> None:
+        self.output, self.error, self.calls = output, error, 0
+
+    def get_chat_model(self):
+        return self
+
+    def with_structured_output(self, _schema):
+        return self
+
+    async def ainvoke(self, _messages):
+        self.calls += 1
+        if self.error:
+            raise self.error
+        return self.output
+
+
+class FakeInterpreter(InstructionInterpreter):
+    """Requests the given settings, e.g. FakeInterpreter(columns='2')."""
+
+    def __init__(self, out_of_scope: Optional[list[str]] = None, **changes: str) -> None:
+        self.result = InterpretedInstructions(
+            changes=[RequestedChange(setting=name, value=value, quote=f"{name}={value}") for name, value in changes.items()],
+            out_of_scope=out_of_scope or [],
+        )
+        self.calls = 0
+
+    async def interpret(self, instructions, requirements):
+        self.calls += 1
+        return self.result
+
+
+class FakeAssistant(ContentAssistant):
+    """'Condenses' by keeping the first `max_words` words; records every call."""
+
+    def __init__(self) -> None:
+        self.calls: list[int] = []
+
+    async def condense(self, text: str, max_words: int) -> str:
+        self.calls.append(max_words)
+        return " ".join(text.split()[:max_words])
+
+
+def tiny_pdf(text: str = "paper") -> bytes:
+    import fitz
+
+    document = fitz.open()
+    document.new_page().insert_text((72, 72), text)
+    return document.tobytes()
+
+
+class FakeCompiler(LatexCompiler):
+    """Records sources; returns a real (tiny) PDF, or a LaTeX error when `fail=True`.
+    With a `gate`, compiling waits until it is set (to hold a run mid-way)."""
+
+    def __init__(self, fail: bool = False, crash: bool = False, gate: Optional[asyncio.Event] = None) -> None:
+        self.fail, self.crash, self.gate = fail, crash, gate
+        self.sources: list[str] = []
+        self.engines: list[str] = []
+
+    async def compile(self, source: str, engine: str) -> CompileResult:
+        if self.gate is not None:
+            await self.gate.wait()
+        if self.crash:
+            raise RuntimeError("compiler exploded")
+        self.sources.append(source)
+        self.engines.append(engine)
+        if self.fail:
+            log = "./paper.tex:3: Undefined control sequence."
+            return CompileResult(success=False, log=log, diagnostics=parse_latex_log(log))
+        log = "Output written on paper.pdf (1 page, 9 bytes)."
+        return CompileResult(success=True, pdf=tiny_pdf(), log=log, diagnostics=parse_latex_log(log))
+
+    async def capabilities(self, document_classes):
+        if self.crash:
+            return CompilerCapabilities(available=False, error="compiler exploded")
+        return CompilerCapabilities(available=True, engines=["lualatex"], pandoc=False,
+                                    classes={name: name != "sn-jnl" for name in document_classes})
+
+
+class FakeConverter:
+    """DOCX 'conversion' that records its input."""
+
+    def __init__(self) -> None:
+        self.sources: list[str] = []
+
+    async def to_docx(self, latex_source: str) -> bytes:
+        self.sources.append(latex_source)
+        return b"PK fake docx"
