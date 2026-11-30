@@ -16,7 +16,7 @@ immutable version, and every validation result belongs to the exact version it c
 
 ## Folder structure
 
-Status: ✅ in the repo · ⏳ being imported · 🚧 planned (created when its phase starts)
+Status: ✅ in the repo · 🚧 planned (created when its phase starts)
 
 Folders are created **as the implementation reaches them**, not up front. When the structure
 changes, update this tree in the same commit (see [Conventions](#conventions)).
@@ -25,10 +25,11 @@ changes, update this tree in the same commit (see [Conventions](#conventions)).
 sankalan/
 ├── README.md                          ✅ this file — keep the tree current
 ├── .gitignore  .gitattributes         ✅
-├── docker-compose.yml                 ⏳ from FormatingAgent (Postgres, MinIO, compiler, backend, UI)
-├── .env.example                       ⏳ infrastructure secrets template
+├── .claude/launch.json                ✅ dev-server preview config
+├── docker-compose.yml                 ✅ Postgres, MinIO, compiler, backend, UI
+├── .env.example                       ✅ infrastructure secrets template
 ├── Makefile                           🚧 Phase 0 — dev / test / lint / migrate shortcuts
-├── THIRD_PARTY_NOTICES.md             ⏳ attribution for vendored code
+├── THIRD_PARTY_NOTICES.md             ✅ attribution for vendored code
 ├── .github/workflows/                 🚧 Phase 0 — ci.yml, evals.yml
 │
 ├── docs/                              ✅
@@ -40,13 +41,13 @@ sankalan/
 │
 ├── libs/contracts/                    🚧 Phase 1 — shared Pydantic models (backend ↔ similarity-service)
 │
-├── backend/                           ⏳ from FormatingAgent/backend (with git history) — core API + workflow
+├── backend/                           ✅ from FormatingAgent/backend (with git history) — core API + workflow
 │   ├── alembic/                       🚧 Phase 0 — migrations (replace CREATE TABLE IF NOT EXISTS)
 │   ├── app/
-│   │   ├── main.py config.py container.py        ⏳
-│   │   ├── api/routers/               ⏳ (+ auth, workflow, decisions, reports 🚧)
-│   │   ├── agent/                     ⏳ Formatting Agent (LangGraph) — embedded as a workflow subgraph
-│   │   ├── documents/ formatting/ journals/ versions/ storage/ llm/ db/ validation/ services/   ⏳
+│   │   ├── main.py config.py container.py        ✅
+│   │   ├── api/routers/               ✅ (+ auth, workflow, decisions, reports 🚧)
+│   │   ├── agent/                     ✅ Formatting Agent (LangGraph) — embedded as a workflow subgraph
+│   │   ├── documents/ formatting/ journals/ versions/ storage/ llm/ db/ validation/ services/   ✅
 │   │   ├── auth/                      🚧 Phase 0 — users, tokens, owner checks
 │   │   ├── workflow/                  🚧 Phase 2 — parent graph, state, routing, nodes/
 │   │   ├── decisions/                 🚧 Phase 2 — generic human-in-the-loop decisions + audit trail
@@ -58,22 +59,22 @@ sankalan/
 │   │   ├── humanisation/              🚧 Phase 6 — de-tex / re-tex, rewrite, quality checks
 │   │   ├── similarity/                🚧 Phase 2 — client for similarity-service
 │   │   └── observability/             🚧 Phase 0 — structured logs, LLM tracing, cost
-│   └── tests/                         ⏳ mirrors app/
+│   └── tests/                         ✅ mirrors app/ (259 tests)
 │
-├── similarity-service/                ⏳ from PlagiarismChecker (imported as-is, then refactored in Phase 1)
-│   ├── backend/                       ⏳ today: FastAPI + Celery + SPECTER2 novelty engine (+ M0 fixes, tests)
-│   └── frontend/                      ⏳ today: standalone Next.js UI (components move to frontend/ in Phase 8)
+├── similarity-service/                ✅ from PlagiarismChecker (imported as-is, then refactored in Phase 1)
+│   ├── backend/                       ✅ today: FastAPI + Celery + SPECTER2 novelty engine (+ M0 fixes, tests)
+│   └── frontend/                      ✅ today: standalone Next.js UI (components move to frontend/ in Phase 8)
 │   # Phase 1 target: app/{api,segment,sources,fulltext,lexical,semantic,novelty}, tests/, Dockerfile
 │
-├── latex-compiler/                    ⏳ from FormatingAgent — TeX Live + pandoc service
+├── latex-compiler/                    ✅ from FormatingAgent — TeX Live + pandoc service
 │
-├── frontend/                          ⏳ from FormatingAgent/frontend (with git history) — Next.js workspace UI
-│   ├── src/features/                  ⏳ sessions, chat, document, journals, workspace
+├── frontend/                          ✅ from FormatingAgent/frontend (with git history) — Next.js workspace UI
+│   ├── src/features/                  ✅ sessions, chat, document, journals, workspace
 │   │   └── workflow/ decisions/ similarity/ review/ revision/ versions/   🚧 Phase 8
 │   └── e2e/                           🚧 Phase 8 — Playwright
 │
 ├── third_party/
-│   └── paper-orchestra/               ⏳ selected Google Research PaperOrchestra components (Apache-2.0),
+│   └── paper-orchestra/               ✅ selected Google Research PaperOrchestra components (Apache-2.0),
 │                                         staged here until each is adapted into backend/ (see its README)
 │
 ├── evals/                             🚧 Phase 1/4/5 — datasets (papers, seeded plagiarism), runners, results
@@ -112,7 +113,7 @@ Component-level instructions: [`backend/README.md`](backend/README.md),
 ## Tests
 
 ```bash
-cd backend && pytest                              # 200+ unit tests, no services needed
+cd backend && pytest                              # 259 tests; integration tests skip without services
 cd similarity-service/backend && pytest           # unit tests; RUN_MODEL_TESTS=1 for the real SPECTER2 check
 ```
 
