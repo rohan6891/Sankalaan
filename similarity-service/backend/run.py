@@ -19,7 +19,6 @@ Press Ctrl+C to stop both processes cleanly.
 """
 
 import sys
-import signal
 import subprocess
 import time
 import os

@@ -57,10 +57,11 @@ class Settings(BaseSettings):
     # ── Redis TTL (statelessness guarantee) ─────────────────────────────
     REDIS_TTL_SECONDS: int = 900  # 15 minutes
 
-    # ── CORS ────────────────────────────────────────────────────────────
-    FRONTEND_ORIGIN: str = "http://localhost:3000"
+    # ── CORS: browser origins allowed to call this API (JSON list in env) ──
+    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
-    model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
+    # extra="ignore": unknown keys in .env (e.g. a retired setting) must not crash startup
+    model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
 
 @lru_cache()

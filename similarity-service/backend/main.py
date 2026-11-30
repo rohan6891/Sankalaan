@@ -42,10 +42,10 @@ app = FastAPI(
     description="Two-tier semantic analysis: Macro (Abstract↔Abstract) and Micro (Claim↔Abstract)",
 )
 
-# ── CORS — allow the Next.js frontend origin ───────────────────────────
+# ── CORS — allow the Next.js frontend origins ──────────────────────────
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.FRONTEND_ORIGIN],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
