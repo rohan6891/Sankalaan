@@ -1,0 +1,101 @@
+# Sankalan 2.0 — Formatting Agent stack
+#
+#   docker compose up -d --build    UI http://localhost:3000 · API http://localhost:8000/docs
+#
+# Secrets: ./.env (copy .env.example) for the infrastructure, backend/.env for
+# the LLM API keys. Every stored file goes to MinIO (private buckets, served
+# only through the API); sessions, versions and paused agent runs to
+# PostgreSQL. Host ports bind to 127.0.0.1 only.
+
+name: formatingagent
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # inlined into the browser bundle: the URL the BROWSER uses to reach the API.
+        # 127.0.0.1, not localhost: browsers try HTTPS first when navigating to a host
+        # name (PDF preview iframe, downloads) and the API speaks plain HTTP
+        NEXT_PUBLIC_BACKEND_URL: http://127.0.0.1:${BACKEND_PORT:-8000}
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    env_file:
+      - ./backend/.env  # LLM API keys
+    environment:
+      # secrets assembled from ./.env — config.py defaults already select postgres + minio + remote compiler
+      DATABASE_URL: postgresql://${POSTGRES_USER:?set in .env}:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/${POSTGRES_DB:?set in .env}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?set in .env}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set in .env}
+      # container network addresses (config.py defaults point at localhost)
+      STORAGE__MINIO_ENDPOINT: minio:9000
+      COMPILER__SERVICE_URL: http://latex-compiler:8080
+      APP__CORS_ORIGINS: '["http://localhost:${FRONTEND_PORT:-3000}", "http://127.0.0.1:${FRONTEND_PORT:-3000}"]'
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      latex-compiler:
+        condition: service_healthy
+    restart: unless-stopped
+
+  latex-compiler:
+    build: ./latex-compiler
+    ports:
+      - "127.0.0.1:${COMPILER_PORT:-8080}:8080"  # for running the backend / integration tests on the host
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set in .env}
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"  # S3 API (backend on the host, tests)
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"  # web console
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    # buckets are created — and kept private — by the backend at startup
+
+volumes:
+  postgres_data:
+  minio_data:
