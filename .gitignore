@@ -1,6 +1,6 @@
-# ── Legacy source folders (being migrated into this repo; remove once verified) ──
+# ── Pre-migration codebases, kept locally for reference (not part of this repo) ──
+/old repos/
 /FormatingAgent/
-/PlagiarismChecker/
 
 # ── Secrets ────────────────────────────────────────────────
 .env
