@@ -6,7 +6,9 @@ import asyncio
 from typing import Optional
 
 from app.agent.assistant import ContentAssistant
-from app.agent.instructions import InstructionInterpreter, InterpretedInstructions, RequestedChange
+from app.agent.instructions import (
+    ContentOperation, InstructionInterpreter, InterpretedInstructions, RequestedChange,
+)
 from app.formatting import CompileResult, CompilerCapabilities, LatexCompiler
 from app.formatting.compilation.log_parser import parse_latex_log
 
@@ -31,17 +33,25 @@ class StubLLMProvider:
 
 
 class FakeInterpreter(InstructionInterpreter):
-    """Requests the given settings, e.g. FakeInterpreter(columns='2')."""
+    """Requests the given settings and content operations, e.g. FakeInterpreter(columns='2',
+    edits=[('abstract', None, 'shorten')], ops=[ContentOperation(op='remove', part='section:1')])."""
 
-    def __init__(self, out_of_scope: Optional[list[str]] = None, **changes: str) -> None:
+    def __init__(self, out_of_scope: Optional[list[str]] = None,
+                 edits: Optional[list[tuple[str, Optional[int], str]]] = None,
+                 ops: Optional[list[ContentOperation]] = None, **changes: str) -> None:
+        rewrites = [ContentOperation(op="rewrite", part=part, paragraph=paragraph, instruction=instruction)
+                    for part, paragraph, instruction in edits or []]
         self.result = InterpretedInstructions(
             changes=[RequestedChange(setting=name, value=value, quote=f"{name}={value}") for name, value in changes.items()],
+            content_ops=rewrites + list(ops or []),
             out_of_scope=out_of_scope or [],
         )
         self.calls = 0
+        self.outlines: list = []
 
-    async def interpret(self, instructions, requirements):
+    async def interpret(self, instructions, requirements, outline):
         self.calls += 1
+        self.outlines.append(outline)
         return self.result
 
 
@@ -50,10 +60,27 @@ class FakeAssistant(ContentAssistant):
 
     def __init__(self) -> None:
         self.calls: list[int] = []
+        self.rewrites: list[tuple[str, str, str]] = []
+        self.writes: list[tuple[str, str, str]] = []
+        self.references: list[tuple[str, list[str]]] = []
 
     async def condense(self, text: str, max_words: int) -> str:
         self.calls.append(max_words)
         return " ".join(text.split()[:max_words])
+
+    async def rewrite(self, text: str, instruction: str, part: str, content_format: str) -> str:
+        """'Rewrites' by upper-casing — visibly changed, nothing else touched; records what it was shown."""
+        self.rewrites.append((part, text, instruction))
+        return text.upper()
+
+    async def write(self, what: str, instruction: str, paper: str, content_format: str) -> str:
+        """'Writes' a recognisable sentence that cites [1]; records what was asked and the context it got."""
+        self.writes.append((what, instruction, paper))
+        return f"New text about {instruction} [1]."
+
+    async def format_reference(self, details: str, examples: list[str]) -> str:
+        self.references.append((details, examples))
+        return f"Formatted: {details}"
 
 
 def tiny_pdf(text: str = "paper") -> bytes:

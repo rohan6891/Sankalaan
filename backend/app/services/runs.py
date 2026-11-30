@@ -77,6 +77,8 @@ class FormattingRunService:
             "article_type": session.article_type,
             "instructions": instructions,
             "manuscript": (await self._versions.read_manuscript(base)).model_dump(mode="json"),
+            "base_formatted": base.kind != VersionKind.ORIGINAL and (base.journal_id, base.article_type)
+                              == (session.journal_id, session.article_type),
         }
         self._launch(session_id, run_id, self._agent.start(run_id, initial))
         return run_id
@@ -169,9 +171,11 @@ class FormattingRunService:
                     yield WorkspaceEvent(type="questions", message=event.message, data=event.data)
                 elif event.type == "done":
                     version = await self._store_result(session_id, run_id)
-                    yield WorkspaceEvent(type="version", message=f"Created version {version.number}.",
-                                         data={"version": version.model_dump(mode="json")})
-                    yield WorkspaceEvent(type="done", message=event.message, data={"version_id": version.id})
+                    if version is not None:
+                        yield WorkspaceEvent(type="version", message=f"Created version {version.number}.",
+                                             data={"version": version.model_dump(mode="json")})
+                    yield WorkspaceEvent(type="done", message=event.message,
+                                         data={"version_id": version.id if version else None})
                 else:
                     yield WorkspaceEvent(type=event.type, message=event.message, data=event.data)
         except Exception as exc:
@@ -180,8 +184,13 @@ class FormattingRunService:
             await self._chat.say(session_id, MessageRole.ASSISTANT, f"Something went wrong: {exc}", error=True)
             yield WorkspaceEvent(type="error", message=str(exc))
 
-    async def _store_result(self, session_id: str, run_id: str) -> DocumentVersion:
+    async def _store_result(self, session_id: str, run_id: str) -> Optional[DocumentVersion]:
+        """The run's result as a new FORMATTED version — or none when the message changed nothing."""
         state = await self._agent.state(run_id)
+        if state.get("unchanged"):
+            await self._sessions.update(session_id, status=SessionStatus.COMPLETED, active_run_id=None)
+            await self._chat.say(session_id, MessageRole.ASSISTANT, state.get("summary", ""), unchanged=True)
+            return None
         report = report_of(state)
         files = [VersionFile(TEX, "paper.tex", state["latex_source"].encode("utf-8"), MEDIA_TYPES[TEX])]
         if state.get("pdf"):
@@ -194,5 +203,5 @@ class FormattingRunService:
         await self._sessions.update(session_id, status=SessionStatus.COMPLETED, active_run_id=None,
                                     current_version_id=version.id)
         await self._chat.say(session_id, MessageRole.ASSISTANT, state.get("summary", ""),
-                             version_id=version.id, validation=report_summary(report))
+                             version_id=version.id, validation=report_summary(report), edits=state.get("edits", []))
         return version

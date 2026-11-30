@@ -2,9 +2,9 @@
 graph.py — The Formatting Agent (LangGraph)
 ==============================================
 
-    START → interpret ─(conflicts)→ ask → apply_answers ─┐
-               │                                          ▼
-               └──────────────────────────────────────▶ build → validate → plan_remedies
+    START → interpret → edit_content ─(conflicts)→ ask → apply_answers ─┐
+                              │   └─(nothing to do)──────────────────────┼──▶ finalize
+                              └─────────────────────────────────────────▶ build → validate → plan_remedies
                                                           ▲                   │      │
                                    apply_answers ← ask ←──┼───(fixable)───────┘      │
                                                                      (done / max rounds)
@@ -13,6 +13,9 @@ graph.py — The Formatting Agent (LangGraph)
 
 * The agent REASONS (what conflicts, what to ask, what an answer means);
   tools EXECUTE (renderer, compiler, validator) — architecture §1.
+* `edit_content` carries out the content operations the user asked for —
+  rewrite / add / remove one part each (content_ops.py), every one checked
+  to have changed nothing else.
 * `ask` pauses the run with LangGraph's interrupt(); the checkpointer keeps
   the state until the user answers (even across restarts with PostgreSQL).
 * Persistence of versions/messages is NOT done here — see
@@ -31,12 +34,14 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from app.agent.assistant import ContentAssistant
+from app.agent.content_parts import outline
+from app.agent.content_ops import ContentEditor, ContentOpError, order_operations
 from app.agent.events import AgentEvent
-from app.agent.instructions import SETTINGS, InstructionInterpreter
+from app.agent.instructions import SETTINGS, ContentOperation, InstructionInterpreter
 from app.agent.questions import Answers, Question, QuestionOption, answered
 from app.agent.remedies import REMEDIES, RemedyContext
 from app.agent.state import FormattingState, diagnostics_of, manuscript_of, pending_of, report_of
-from app.agent.summary import summarize
+from app.agent.summary import summarize, summarize_unchanged
 from app.formatting import CompileResult, DocumentRenderer, LatexCompiler
 from app.journals import JournalCatalog, JournalRequirements
 from app.journals.merge import deep_merge
@@ -55,6 +60,15 @@ class AgentDependencies:
     interpreter: InstructionInterpreter
     assistant: ContentAssistant
     max_fix_rounds: int
+    max_content_edits: int
+    content_context_chars: int = 30000
+
+
+_OP_STATUS = {
+    "rewrite": "Rewriting the part you named", "add_section": "Writing the new section",
+    "add_paragraph": "Writing the new paragraph", "add_reference": "Formatting the new reference",
+    "remove": "Removing what you asked",
+}
 
 
 def _emit(type_: str, message: str, **data: Any) -> None:
@@ -64,6 +78,7 @@ def _emit(type_: str, message: str, **data: Any) -> None:
 class FormattingAgent:
     def __init__(self, deps: AgentDependencies, checkpointer: Any) -> None:
         self._deps = deps
+        self._editor = ContentEditor(deps.assistant, deps.content_context_chars)
         self._graph = self.builder().compile(checkpointer=checkpointer)
 
     # ── graph definition ──────────────────────────────────────
@@ -71,6 +86,7 @@ class FormattingAgent:
     def builder(self) -> StateGraph:
         graph = StateGraph(FormattingState)
         graph.add_node("interpret", self._interpret)
+        graph.add_node("edit_content", self._edit_content)
         graph.add_node("ask", self._ask)
         graph.add_node("apply_answers", self._apply_answers)
         graph.add_node("build", self._build)
@@ -79,7 +95,9 @@ class FormattingAgent:
         graph.add_node("finalize", self._finalize)
 
         graph.add_edge(START, "interpret")
-        graph.add_conditional_edges("interpret", self._has_questions, {True: "ask", False: "build"})
+        graph.add_edge("interpret", "edit_content")
+        graph.add_conditional_edges("edit_content", self._after_edits,
+                                    {"ask": "ask", "build": "build", "skip": "finalize"})
         graph.add_edge("ask", "apply_answers")
         graph.add_edge("apply_answers", "build")
         graph.add_edge("build", "validate")
@@ -118,13 +136,14 @@ class FormattingAgent:
             # normalise to the resolved journal / article type (e.g. the journal's default type)
             "journal_id": requirements.profile_id, "article_type": requirements.article_type,
             "overrides": state.get("overrides", {}), "asked": [], "notes": [],
-            "rounds": 0, "pending": [], "answers": {},
+            "rounds": 0, "pending": [], "answers": {}, "edit_requests": [], "edits": [], "unchanged": False,
         }
         instructions = state.get("instructions", "").strip()
         if not instructions:
             return update
         _emit("status", "Reading your instructions...")
-        interpreted = await self._deps.interpreter.interpret(instructions, requirements)
+        manuscript = manuscript_of(state)
+        interpreted = await self._deps.interpreter.interpret(instructions, requirements, outline(manuscript))
         questions, notes = [], []
         for change in interpreted.changes:
             setting = SETTINGS[change.setting]
@@ -146,8 +165,30 @@ class FormattingAgent:
                 recommended=FOLLOW_JOURNAL,
                 context={"setting": change.setting, "value": json.dumps(value)},
             ).model_dump())
-        notes += [f"Not a formatting change, so I left it alone: {item}." for item in interpreted.out_of_scope]
-        return {**update, "pending": questions, "notes": notes}
+        ops = interpreted.content_ops[: self._deps.max_content_edits]
+        if len(interpreted.content_ops) > len(ops):
+            notes.append(f"I make at most {len(ops)} content changes per message — send the rest separately.")
+        notes += [f"I can't do this here: {item}." for item in interpreted.out_of_scope]
+        return {**update, "pending": questions, "notes": notes, "edit_requests": [op.model_dump() for op in ops]}
+
+    async def _edit_content(self, state: FormattingState) -> dict:
+        """Carry out the content operations — each changes ONE thing and is verified to change nothing else."""
+        manuscript, notes, edits = manuscript_of(state), list(state.get("notes", [])), list(state.get("edits", []))
+        ops = order_operations([ContentOperation.model_validate(op) for op in state.get("edit_requests", [])])
+        for op in ops:
+            _emit("status", f"{_OP_STATUS[op.op]}...")
+            try:
+                manuscript, edit = await self._editor.apply(manuscript, op)
+            except ContentOpError as exc:
+                notes.append(f"Couldn't {op.op.replace('_', ' ')} for “{op.quote or op.instruction or op.part}”: {exc}.")
+                continue
+            edits.append(edit.as_dict())
+            notes.append(edit.note)
+        # a message that asked for nothing doable must not produce an identical new version
+        unchanged = (bool(state.get("instructions", "").strip()) and state.get("base_formatted", False)
+                     and not edits and not state.get("pending"))
+        return {"manuscript": manuscript.model_dump(mode="json"), "notes": notes, "edits": edits,
+                "edit_requests": [], "unchanged": unchanged}
 
     async def _ask(self, state: FormattingState) -> dict:
         questions = pending_of(state)
@@ -232,6 +273,9 @@ class FormattingAgent:
         return {"pending": [q.model_dump() for q in questions]}
 
     async def _finalize(self, state: FormattingState) -> dict:
+        if state.get("unchanged"):
+            _emit("status", "Nothing to change.")
+            return {"summary": summarize_unchanged(state.get("notes", []))}
         summary = summarize(self._requirements(state), report_of(state), state.get("notes", []))
         _emit("status", "Formatting run finished.")
         return {"summary": summary}
@@ -239,6 +283,12 @@ class FormattingAgent:
     @staticmethod
     def _has_questions(state: FormattingState) -> bool:
         return bool(state.get("pending"))
+
+    @staticmethod
+    def _after_edits(state: FormattingState) -> str:
+        if state.get("pending"):
+            return "ask"
+        return "skip" if state.get("unchanged") else "build"
 
     # ── streaming ─────────────────────────────────────────────
 

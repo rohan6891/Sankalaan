@@ -52,9 +52,12 @@ def build_formatting_agent(
             renderer=renderer,
             compiler=compiler,
             validator=validator,
-            interpreter=LLMInstructionInterpreter(llm_provider, settings.agent.instruction_max_chars),
+            interpreter=LLMInstructionInterpreter(llm_provider, settings.agent.instruction_max_chars,
+                                                  settings.agent.max_content_edits),
             assistant=LLMContentAssistant(llm_provider),
             max_fix_rounds=settings.agent.max_fix_rounds,
+            max_content_edits=settings.agent.max_content_edits,
+            content_context_chars=settings.agent.content_context_chars,
         ),
         checkpointer,
     )

@@ -27,3 +27,14 @@ def summarize(requirements: JournalRequirements, report: Optional[ValidationRepo
         if warnings:
             lines += ["", "Suggestions:", *(f"- {f.message}" for f in warnings)]
     return "\n".join(lines)
+
+
+def summarize_unchanged(notes: list[str]) -> str:
+    """Closing message when a message asked for nothing the agent can do (no new version)."""
+    lines = ["No changes made — the paper is as it was.", "", *(f"- {note}" for note in notes)]
+    lines += ["", "I can change the layout (columns, font size, spacing, paper, line numbers, blind review), "
+                  "rewrite a part (“shorten the abstract to 150 words”), add a section or paragraph "
+                  "(“add a limitations section after the discussion”), add, fix or remove a reference "
+                  "(“add a reference: Vaswani et al., Attention Is All You Need, NeurIPS 2017”), "
+                  "or remove a section or paragraph."]
+    return "\n".join(lines)

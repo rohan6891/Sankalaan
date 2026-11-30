@@ -24,6 +24,7 @@ class FormattingState(TypedDict, total=False):
     article_type: str
     instructions: str
     manuscript: dict[str, Any]
+    base_formatted: bool  # base version already formatted for this journal: a no-op message changes nothing
     # ── decisions ─────────────────────────────────────────────
     overrides: dict[str, Any]  # journal rules the user chose to override
     pending: list[dict[str, Any]]  # questions to ask now
@@ -31,6 +32,9 @@ class FormattingState(TypedDict, total=False):
     asked: list[str]  # question ids already asked in this run
     notes: list[str]  # what the agent did / decided (for the summary)
     rounds: int  # fix rounds used
+    edit_requests: list[dict[str, Any]]  # content operations to carry out (ContentOperation)
+    edits: list[dict[str, Any]]  # what was changed (AppliedEdit): title, part, instruction, before, after, warnings
+    unchanged: bool  # nothing to do — no new version
     # ── build ─────────────────────────────────────────────────
     latex_source: str
     engine: str

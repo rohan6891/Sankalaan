@@ -30,7 +30,7 @@ async def test_instruction_conflict_is_asked_and_journal_rule_kept(make_agent, m
     events = await drain(agent.resume("r1", {"setting:columns": "journal"}))
     state = await agent.state("r1")
     assert "twocolumn" not in state["latex_source"].splitlines()[0]
-    assert any("left it alone: rewrite the introduction" in n for n in state["notes"])
+    assert any("can't do this here: rewrite the introduction" in n for n in state["notes"])
 
 
 async def test_instruction_override_when_user_insists(make_agent, manuscript):
@@ -112,3 +112,85 @@ async def test_compile_failure_is_reported_not_crashing(make_agent, manuscript):
     events = await drain(agent.start("r1", initial_state(manuscript)))
     assert any(e.type == "warning" and "Compilation failed" in e.message for e in events)
     assert _types(events)[-1] == "done" and not report_of(await agent.state("r1")).passed
+
+
+# ── content edits: only the named part changes ────────────────
+
+def _with_intro(manuscript, intro):
+    sections = list(manuscript.sections)
+    sections[0] = sections[0].model_copy(update={"content": intro})
+    return manuscript.model_copy(update={"sections": sections})
+
+
+async def test_content_edit_changes_only_the_named_paragraph(make_agent, manuscript):
+    paper = _with_intro(manuscript, "One [1].\n\nTwo is here.\n\nThree [2].")
+    assistant, interpreter = FakeAssistant(), FakeInterpreter(edits=[("section:0", 2, "make it formal")])
+    agent = make_agent(interpreter=interpreter, assistant=assistant)
+    events = await drain(agent.start("r1", initial_state(paper, instructions="formalise para 2 of the intro")))
+    assert events[-1].type == "done"
+    state = await agent.state("r1")
+    result = manuscript_of(state)
+    assert result.sections[0].content == "One [1].\n\nTWO IS HERE.\n\nThree [2]."
+    assert result.model_copy(update={"sections": paper.sections}) == paper  # everything else untouched
+    assert result.sections[1:] == paper.sections[1:]
+    # the assistant saw that paragraph only; the interpreter saw the outline, never the text
+    assert assistant.rewrites == [("paragraph 2 of the “Introduction” section", "Two is here.", "make it formal")]
+    assert all(not hasattr(p, "content") for p in interpreter.outlines[0])
+    [edit] = state["edits"]
+    assert (edit["before"], edit["after"], edit["warnings"]) == ("Two is here.", "TWO IS HERE.", [])
+    assert "TWO IS HERE." in state["latex_source"]
+
+
+async def test_edit_of_a_missing_part_is_reported_not_guessed(make_agent, manuscript):
+    agent = make_agent(interpreter=FakeInterpreter(edits=[("section:42", None, "shorten")]))
+    await drain(agent.start("r1", initial_state(manuscript, instructions="shorten section 42")))
+    state = await agent.state("r1")
+    assert manuscript_of(state) == manuscript and state["edits"] == []
+    assert any("Couldn't rewrite" in n and "no section section:42" in n for n in state["notes"])
+
+
+async def test_dropped_citations_are_flagged(make_agent, manuscript):
+    class Dropper(FakeAssistant):
+        async def rewrite(self, text, instruction, part, content_format):
+            return text.replace(" [1]", "")
+
+    agent = make_agent(interpreter=FakeInterpreter(edits=[("section:1", None, "simplify")]), assistant=Dropper())
+    await drain(agent.start("r1", initial_state(manuscript, instructions="simplify the methodology")))
+    state = await agent.state("r1")
+    assert "no longer cites [1]" in state["edits"][0]["warnings"][0]
+    assert any("no longer cites [1]" in n for n in state["notes"])
+
+
+async def test_a_message_with_nothing_doable_creates_no_new_version(make_agent, manuscript):
+    agent = make_agent(interpreter=FakeInterpreter(out_of_scope=["write a new results section"]))
+    state = {**initial_state(manuscript, instructions="write a new results section"), "base_formatted": True}
+    events = await drain(agent.start("r1", state))
+    result = await agent.state("r1")
+    assert events[-1].type == "done" and result["unchanged"] is True
+    assert "latex_source" not in result  # nothing rebuilt
+    assert result["summary"].startswith("No changes made") and "write a new results section" in result["summary"]
+
+
+async def test_first_formatting_still_happens_whatever_the_message_says(make_agent, manuscript):
+    agent = make_agent(interpreter=FakeInterpreter(out_of_scope=["write a new results section"]))
+    await drain(agent.start("r1", initial_state(manuscript, instructions="write a new results section")))
+    result = await agent.state("r1")
+    assert result["unchanged"] is False and result["latex_source"]
+
+
+async def test_new_content_through_the_whole_run(make_agent, manuscript):
+    from app.agent.instructions import ContentOperation as Op
+
+    ops = [Op(op="add_section", part="section:3", heading="Limitations", instruction="what the study cannot show"),
+           Op(op="add_reference", instruction="Z. New, A fresh paper, 2025")]
+    agent = make_agent(interpreter=FakeInterpreter(ops=ops))
+    events = await drain(agent.start("r1", initial_state(manuscript, instructions="add a limitations section and a ref")))
+    state = await agent.state("r1")
+    result = manuscript_of(state)
+    assert events[-1].type == "done"
+    assert [s.heading for s in result.sections][-1] == "Limitations"
+    assert result.references[-1] == "Formatted: Z. New, A fresh paper, 2025"
+    assert result.model_copy(update={"sections": manuscript.sections, "references": manuscript.references}) == manuscript
+    assert [e["title"] for e in state["edits"]] == [
+        "Added reference [2]", "Added a new section “Limitations” after the “Conclusion” section"]
+    assert "Limitations" in state["latex_source"] and "Formatted: Z. New" in state["latex_source"]

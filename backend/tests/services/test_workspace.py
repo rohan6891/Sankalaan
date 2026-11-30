@@ -15,7 +15,7 @@ from app.services.errors import (
 )
 from app.versions import PDF, REPORT, SOURCE, TEX
 from tests.samples import PAPER
-from tests.stubs import FakeCompiler, FakeConverter
+from tests.stubs import FakeCompiler, FakeConverter, FakeInterpreter
 
 
 async def _run(ws, session_id, **options):
@@ -249,3 +249,33 @@ async def test_guard_rails(make_workspace):
         await ws.runs.answer(session.id, {})
     with pytest.raises(NoDocumentError):
         await ws.versions.recompile(session.id, r"\documentclass{article}")
+
+
+# ── content edits through the workspace ───────────────────────
+
+async def test_a_content_edit_is_a_new_version_with_its_diff(make_workspace):
+    ws = make_workspace(interpreter=FakeInterpreter(edits=[("abstract", None, "shout it")]))
+    session, _, formatted = await _formatted(ws)
+    events = await _run(ws, session.id, instructions="shout the abstract")
+    assert [e.type for e in events][-2:] == ["version", "done"]
+    edited = (await ws.versions.list(session.id))[-1]
+    assert edited.number == formatted.number + 1
+    before = await ws.versions.manuscript(session.id, formatted.id)
+    after = await ws.versions.manuscript(session.id, edited.id)
+    assert after.abstract == before.abstract.upper()
+    assert after.model_copy(update={"abstract": before.abstract}) == before  # nothing else changed
+    [edit] = (await ws.sessions.messages(session.id))[-1].data["edits"]
+    assert (edit["part"], edit["after"]) == ("the abstract", after.abstract)
+
+
+async def test_a_message_with_nothing_doable_adds_no_version(make_workspace):
+    ws = make_workspace(interpreter=FakeInterpreter(out_of_scope=["invent new results"]))
+    session, _, formatted = await _formatted(ws)  # V1 → V2 (the first run formats; nothing to skip)
+    events = await _run(ws, session.id, instructions="invent new results")
+    assert events[-1].type == "done" and events[-1].data["version_id"] is None
+    assert "version" not in [e.type for e in events]
+    assert (await ws.versions.list(session.id))[-1].id == formatted.id
+    session = await ws.sessions.get(session.id)
+    assert (session.status, session.current_version_id) == (SessionStatus.COMPLETED, formatted.id)
+    reply = (await ws.sessions.messages(session.id))[-1]
+    assert reply.data["unchanged"] is True and reply.content.startswith("No changes made")

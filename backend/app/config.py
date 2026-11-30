@@ -163,6 +163,8 @@ class AgentSettings(BaseModel):
 
     max_fix_rounds: int = 2  # question/answer rounds after validation before finishing
     instruction_max_chars: int = 4000
+    max_content_edits: int = 8  # content changes (rewrite / add / remove) one message may make
+    content_context_chars: int = 30000  # how much of the paper new text is written from (read-only context)
     # where paused runs (waiting for answers) are kept; postgres survives restarts
     checkpointer: Literal["memory", "postgres"] = "postgres"
 

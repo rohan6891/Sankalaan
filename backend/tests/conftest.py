@@ -66,7 +66,7 @@ def catalog() -> JournalCatalog:
 def make_agent(catalog):
     """A Formatting Agent wired with fakes (no LLM, no TeX)."""
 
-    def _make(interpreter=None, assistant=None, compiler=None, max_fix_rounds=2, checkpointer=None):
+    def _make(interpreter=None, assistant=None, compiler=None, max_fix_rounds=2, checkpointer=None, max_content_edits=8):
         deps = AgentDependencies(
             journals=catalog,
             renderer=LatexRenderer(RenderingSettings().resolved_templates_dir),
@@ -75,6 +75,7 @@ def make_agent(catalog):
             interpreter=interpreter or FakeInterpreter(),
             assistant=assistant or FakeAssistant(),
             max_fix_rounds=max_fix_rounds,
+            max_content_edits=max_content_edits,
         )
         return FormattingAgent(deps, checkpointer or InMemorySaver())
 
@@ -94,7 +95,7 @@ def make_workspace(tmp_path, make_agent, catalog):
     from app.versions import VersionStore
     from tests.stubs import FakeConverter
 
-    def _make(compiler=None, repository=None, storage=None, converter=None):
+    def _make(compiler=None, repository=None, storage=None, converter=None, interpreter=None):
         repository = repository or InMemoryRepository()
         storage = storage or LocalArtifactStorage(tmp_path / "storage")
         compiler = compiler or FakeCompiler()
@@ -104,7 +105,7 @@ def make_workspace(tmp_path, make_agent, catalog):
             journals=catalog,
             documents=DocumentProcessor(ExtractorRegistry(default_extractors(), [".txt", ".md"]),
                                         HeuristicSectionDetector(), ManuscriptAssembler(), 10**6),
-            agent=make_agent(compiler=compiler),
+            agent=make_agent(compiler=compiler, interpreter=interpreter),
             compiler=compiler,
             validator=FormattingValidator(default_checks(), TEXT_ONLY_VALIDATION),
             converter=converter or FakeConverter(),
