@@ -1,0 +1,184 @@
+/**
+ * api.ts — Contracts of the backend API (mirrors the Pydantic models).
+ * Keep in sync with backend/app/{journals,db,agent,validation,formatting}/models.
+ */
+
+// ── journals ─────────────────────────────────────────────────────────────
+export interface ArticleTypeSummary {
+  id: string;
+  label: string;
+  description: string;
+  document_class: string;
+}
+
+export interface JournalSummary {
+  id: string;
+  name: string;
+  publisher: string;
+  description: string;
+  version: string;
+  source_url: string | null;
+  default_article_type: string;
+  article_types: ArticleTypeSummary[];
+  document_class: string;
+  columns: number;
+  font_size_pt: number;
+  citation_style: string;
+}
+
+export interface JournalChoice {
+  journalId: string;
+  articleType: string;
+}
+
+// ── sessions & chat ──────────────────────────────────────────────────────
+export type SessionStatus = "idle" | "running" | "awaiting_input" | "completed" | "failed";
+
+export interface Session {
+  id: string;
+  title: string;
+  journal_id: string;
+  article_type: string;
+  status: SessionStatus;
+  active_run_id: string | null;
+  current_version_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type MessageRole = "user" | "assistant" | "event";
+
+export interface ChatMessage {
+  id: string;
+  session_id: string;
+  role: MessageRole;
+  content: string;
+  data: {
+    questions?: Question[];
+    version_id?: string;
+    validation?: { passed: boolean; errors: number; warnings: number };
+    warnings?: string[];
+    error?: boolean;
+    [key: string]: unknown;
+  };
+  created_at: string;
+}
+
+// ── agent questions & live events ────────────────────────────────────────
+export interface QuestionOption {
+  id: string;
+  label: string;
+}
+
+export interface Question {
+  id: string;
+  kind: "text" | "choice";
+  prompt: string;
+  reason: string;
+  options: QuestionOption[];
+  placeholder: string;
+  recommended: string | null;
+  allow_skip: boolean;
+}
+
+export type Answers = Record<string, string | null>;
+
+export type WorkspaceEventType = "status" | "warning" | "questions" | "version" | "done" | "error";
+
+export interface WorkspaceEvent {
+  type: WorkspaceEventType;
+  message: string;
+  data: Record<string, unknown>;
+}
+
+// ── versions ─────────────────────────────────────────────────────────────
+export type VersionKind = "original" | "formatted" | "edited";
+export type VersionFileName = "pdf" | "tex" | "source" | "manuscript" | "report";
+
+export interface ArtifactRef {
+  bucket: string;
+  key: string;
+  content_type: string;
+}
+
+export interface DocumentVersion {
+  id: string;
+  session_id: string;
+  number: number;
+  kind: VersionKind;
+  parent_id: string | null;
+  journal_id: string;
+  article_type: string;
+  summary: string;
+  artifacts: Partial<Record<VersionFileName, ArtifactRef>>;
+  compiled: boolean | null;
+  validation_passed: boolean | null;
+  error_count: number | null;
+  warning_count: number | null;
+  created_at: string;
+}
+
+// ── validation ───────────────────────────────────────────────────────────
+export type CheckCategory =
+  | "build" | "layout" | "structure" | "front_matter" | "limits" | "citations" | "statements" | "content";
+
+export interface CheckResult {
+  check_id: string;
+  category: CheckCategory;
+  severity: "error" | "warning";
+  passed: boolean;
+  message: string;
+  code: string | null;
+  expected: string | null;
+  actual: string | null;
+  location: string | null;
+  fix_hint: string | null;
+}
+
+export interface ValidationReport {
+  journal_id: string;
+  article_type: string;
+  profile_version: string;
+  version_id: string | null;
+  passed: boolean;
+  error_count: number;
+  warning_count: number;
+  results: CheckResult[];
+  checked_at: string;
+}
+
+export interface LatexDiagnostics {
+  errors: { message: string; line: number | null }[];
+  missing_files: string[];
+  undefined_citations: string[];
+  undefined_references: string[];
+  overfull_boxes: number;
+  warnings: string[];
+  page_count: number | null;
+}
+
+export interface RecompileResponse {
+  version: DocumentVersion;
+  compiled: boolean;
+  summary: string;
+  diagnostics: LatexDiagnostics;
+  report: ValidationReport;
+}
+
+// ── system ───────────────────────────────────────────────────────────────
+export interface SystemInfo {
+  name: string;
+  version: string;
+  environment: string;
+  llm: { provider: string; model: string };
+  upload_formats: string[];
+  journals: number;
+  default_journal: { journal_id: string; article_type: string };
+  compiler: {
+    available: boolean;
+    engines: string[];
+    pandoc: boolean;
+    classes: Record<string, boolean>;
+    error: string | null;
+  };
+}

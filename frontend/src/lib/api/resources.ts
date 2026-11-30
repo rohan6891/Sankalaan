@@ -1,0 +1,79 @@
+/**
+ * resources.ts — One small object per backend resource.
+ * Components never call fetch directly: they use hooks, which use these.
+ */
+
+import { apiUrl, http } from "@/lib/api/client";
+import type {
+  Answers,
+  ChatMessage,
+  DocumentVersion,
+  JournalSummary,
+  Question,
+  RecompileResponse,
+  Session,
+  SystemInfo,
+  ValidationReport,
+  VersionFileName,
+  WorkspaceEvent,
+} from "@/types/api";
+
+export const systemApi = {
+  info: () => http.get<SystemInfo>("/system"),
+};
+
+export const journalsApi = {
+  list: () => http.get<JournalSummary[]>("/journals"),
+};
+
+export const sessionsApi = {
+  list: () => http.get<Session[]>("/sessions"),
+  get: (id: string) => http.get<Session>(`/sessions/${id}`),
+  create: (body: { title?: string; journal_id?: string; article_type?: string }) =>
+    http.post<Session>("/sessions", body),
+  update: (id: string, body: { title?: string; journal_id?: string; article_type?: string }) =>
+    http.patch<Session>(`/sessions/${id}`, body),
+  remove: (id: string) => http.delete(`/sessions/${id}`),
+  messages: (id: string) => http.get<ChatMessage[]>(`/sessions/${id}/messages`),
+  questions: (id: string) => http.get<Question[]>(`/sessions/${id}/questions`),
+};
+
+export const papersApi = {
+  uploadFile: (sessionId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return http.postForm<{ version: DocumentVersion }>(`/sessions/${sessionId}/document`, form);
+  },
+  uploadText: (sessionId: string, text: string) => {
+    const form = new FormData();
+    form.append("text", text);
+    return http.postForm<{ version: DocumentVersion }>(`/sessions/${sessionId}/document`, form);
+  },
+};
+
+/** REST fallbacks; the live UI drives runs over the WebSocket (lib/ws). */
+export const runsApi = {
+  start: (sessionId: string, body: { instructions?: string; journal_id?: string; article_type?: string }) =>
+    http.post<WorkspaceEvent[]>(`/sessions/${sessionId}/runs`, body),
+  answer: (sessionId: string, answers: Answers) =>
+    http.post<WorkspaceEvent[]>(`/sessions/${sessionId}/answers`, { answers }),
+};
+
+export const versionsApi = {
+  list: (sessionId: string) => http.get<DocumentVersion[]>(`/sessions/${sessionId}/versions`),
+  report: (sessionId: string, versionId: string) =>
+    http.get<ValidationReport>(`/sessions/${sessionId}/versions/${versionId}/report`),
+  text: async (sessionId: string, versionId: string, name: VersionFileName): Promise<string> => {
+    const response = await fetch(versionsApi.fileUrl(sessionId, versionId, name));
+    if (!response.ok) throw new Error(`Could not load ${name}`);
+    return response.text();
+  },
+  recompile: (sessionId: string, latexSource: string, baseVersionId?: string) =>
+    http.post<RecompileResponse>(`/sessions/${sessionId}/versions`, {
+      latex_source: latexSource,
+      base_version_id: baseVersionId,
+    }),
+  fileUrl: (sessionId: string, versionId: string, name: VersionFileName, download = false) =>
+    apiUrl(`/sessions/${sessionId}/versions/${versionId}/files/${name}${download ? "?download=true" : ""}`),
+  docxUrl: (sessionId: string, versionId: string) => apiUrl(`/sessions/${sessionId}/versions/${versionId}/docx`),
+};
