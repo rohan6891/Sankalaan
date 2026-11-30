@@ -9,4 +9,4 @@ __pycache__/
 .pytest_cache/
 
 # Local artifact storage (config: storage.local_path)
-storage/
+/storage/
