@@ -103,19 +103,58 @@ docker compose up -d --build
 ```
 
 UI → http://localhost:3000 · API docs → http://localhost:8000/docs · MinIO console → http://localhost:9001
+(log in with `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`). Services start in dependency order and
+all host ports bind to `127.0.0.1`. The compose project name is still `formatingagent`, so the
+existing Postgres/MinIO volumes are reused.
 
 Component-level instructions: [`backend/README.md`](backend/README.md),
 [`similarity-service/README.md`](similarity-service/README.md).
 
+### Develop one part on the host
+
+```bash
+docker compose up -d postgres minio latex-compiler   # infrastructure only
+cd backend && uvicorn app.main:app --reload --loop asyncio:SelectorEventLoop   # http://localhost:8000
+cd frontend && npm run dev                                                     # http://localhost:3000
+```
+
+Use `127.0.0.1`, not `localhost`, for service URLs: compose publishes on IPv4 loopback only, and
+browsers may try HTTPS on host names. On Windows the PostgreSQL checkpointer needs the selector
+event loop shown above.
+
 > **Windows note:** if Windows Application Control blocks PyTorch DLLs, run the
 > similarity-service (and its model tests) in Docker or WSL.
+
+### Where data lives
+
+| Data | Store |
+|---|---|
+| Every file: original uploads (V1), each version's `.tex`, PDF, structured content, validation report | **MinIO** — buckets `papers` and `outputs`, key `sessions/{id}/v{n}/…` (private; served only through the API) |
+| Sessions, chat messages, version metadata | **PostgreSQL** |
+| Agent runs paused for the user's answers | **PostgreSQL** (LangGraph checkpointer) — survive restarts |
+
+**Rotating credentials:** Postgres reads `POSTGRES_PASSWORD` only when its volume is first
+created. To change it later run
+`docker compose exec postgres psql -U <user> -c "ALTER USER <user> PASSWORD '<new>'"`, then update
+`.env` (and `backend/.env`). MinIO reads its root credentials from `.env` on every start.
 
 ## Tests
 
 ```bash
-cd backend && pytest                              # 259 tests; integration tests skip without services
+cd backend && pytest                              # unit tests; integration tests skip without services
 cd similarity-service/backend && pytest           # unit tests; RUN_MODEL_TESTS=1 for the real SPECTER2 check
 ```
+
+Integration tests run against the compose services when these are set (each group skips
+otherwise):
+
+```bash
+export LATEX_SERVICE_URL=http://127.0.0.1:8080
+export TEST_DATABASE_URL=postgresql://<user>:<password>@127.0.0.1:5432/sankalan
+export TEST_MINIO_ENDPOINT=127.0.0.1:9000 TEST_MINIO_ACCESS_KEY=<user> TEST_MINIO_SECRET_KEY=<password>
+```
+
+The pre-migration codebases are kept locally in `old repos/` (git-ignored, not part of the repo).
 
 ---
 

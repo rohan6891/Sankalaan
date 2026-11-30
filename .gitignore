@@ -1,6 +1,5 @@
 # ── Pre-migration codebases, kept locally for reference (not part of this repo) ──
 /old repos/
-/FormatingAgent/
 
 # ── Secrets ────────────────────────────────────────────────
 .env
