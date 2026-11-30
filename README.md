@@ -1,0 +1,133 @@
+# Sankalan 2.0
+
+> Agents reason. Tools execute. The workflow coordinates.
+
+Sankalan takes a research paper plus journal and user requirements and runs it through a
+stateful, human-in-the-loop workflow: requirements & conflict resolution → plagiarism /
+novelty analysis → LLM-council review → targeted revision → optional humanisation →
+journal formatting → final validation → human approval. Every meaningful change creates an
+immutable version, and every validation result belongs to the exact version it checked.
+
+- Architecture: [`docs/architecture/`](docs/architecture/)
+- Implementation plan (phases, corrected flow, HITL points): [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)
+- Plagiarism checker status & plan: [`docs/PLAGIARISM_CHECKER_PLAN.md`](docs/PLAGIARISM_CHECKER_PLAN.md)
+
+---
+
+## Folder structure
+
+Status: ✅ in the repo · ⏳ being imported · 🚧 planned (created when its phase starts)
+
+Folders are created **as the implementation reaches them**, not up front. When the structure
+changes, update this tree in the same commit (see [Conventions](#conventions)).
+
+```
+sankalan/
+├── README.md                          ✅ this file — keep the tree current
+├── .gitignore  .gitattributes         ✅
+├── docker-compose.yml                 ⏳ from FormatingAgent (Postgres, MinIO, compiler, backend, UI)
+├── .env.example                       ⏳ infrastructure secrets template
+├── Makefile                           🚧 Phase 0 — dev / test / lint / migrate shortcuts
+├── THIRD_PARTY_NOTICES.md             ⏳ attribution for vendored code
+├── .github/workflows/                 🚧 Phase 0 — ci.yml, evals.yml
+│
+├── docs/                              ✅
+│   ├── architecture/                  ✅ Sankalan 2.0 architecture PDF
+│   ├── IMPLEMENTATION_PLAN.md         ✅
+│   ├── PLAGIARISM_CHECKER_PLAN.md     ✅
+│   ├── adr/                           🚧 short records of key decisions
+│   └── runbook.md                     🚧 Phase 9
+│
+├── libs/contracts/                    🚧 Phase 1 — shared Pydantic models (backend ↔ similarity-service)
+│
+├── backend/                           ⏳ from FormatingAgent/backend (with git history) — core API + workflow
+│   ├── alembic/                       🚧 Phase 0 — migrations (replace CREATE TABLE IF NOT EXISTS)
+│   ├── app/
+│   │   ├── main.py config.py container.py        ⏳
+│   │   ├── api/routers/               ⏳ (+ auth, workflow, decisions, reports 🚧)
+│   │   ├── agent/                     ⏳ Formatting Agent (LangGraph) — embedded as a workflow subgraph
+│   │   ├── documents/ formatting/ journals/ versions/ storage/ llm/ db/ validation/ services/   ⏳
+│   │   ├── auth/                      🚧 Phase 0 — users, tokens, owner checks
+│   │   ├── workflow/                  🚧 Phase 2 — parent graph, state, routing, nodes/
+│   │   ├── decisions/                 🚧 Phase 2 — generic human-in-the-loop decisions + audit trail
+│   │   ├── context/  knowledge/       🚧 Phase 2 — context builder, chunking + pgvector retrieval
+│   │   ├── requirements/              🚧 Phase 3 — guideline parser + conflict detector
+│   │   ├── review/                    🚧 Phase 4 — LLM Council (rubric, reviewers, cross-review, synthesis)
+│   │   ├── revision/                  🚧 Phase 5 — planner, applier, accept/revert rule
+│   │   ├── citations/                 🚧 Phase 5 — title → Semantic Scholar → BibTeX
+│   │   ├── humanisation/              🚧 Phase 6 — de-tex / re-tex, rewrite, quality checks
+│   │   ├── similarity/                🚧 Phase 2 — client for similarity-service
+│   │   └── observability/             🚧 Phase 0 — structured logs, LLM tracing, cost
+│   └── tests/                         ⏳ mirrors app/
+│
+├── similarity-service/                ⏳ from PlagiarismChecker (imported as-is, then refactored in Phase 1)
+│   ├── backend/                       ⏳ today: FastAPI + Celery + SPECTER2 novelty engine (+ M0 fixes, tests)
+│   └── frontend/                      ⏳ today: standalone Next.js UI (components move to frontend/ in Phase 8)
+│   # Phase 1 target: app/{api,segment,sources,fulltext,lexical,semantic,novelty}, tests/, Dockerfile
+│
+├── latex-compiler/                    ⏳ from FormatingAgent — TeX Live + pandoc service
+│
+├── frontend/                          ⏳ from FormatingAgent/frontend (with git history) — Next.js workspace UI
+│   ├── src/features/                  ⏳ sessions, chat, document, journals, workspace
+│   │   └── workflow/ decisions/ similarity/ review/ revision/ versions/   🚧 Phase 8
+│   └── e2e/                           🚧 Phase 8 — Playwright
+│
+├── third_party/
+│   └── paper-orchestra/               ⏳ selected Google Research PaperOrchestra components (Apache-2.0),
+│                                         staged here until each is adapted into backend/ (see its README)
+│
+├── evals/                             🚧 Phase 1/4/5 — datasets (papers, seeded plagiarism), runners, results
+└── infra/                             🚧 Phase 9 — production compose, reverse proxy, backups
+```
+
+### Where each part came from
+
+| Source | Destination | How |
+|---|---|---|
+| `FormatingAgent/backend` (8 commits) | `backend/` | `git subtree add` — history preserved; its uncommitted work carried over in a separate commit |
+| `FormatingAgent/frontend` | `frontend/` | `git subtree add` — history preserved; uncommitted work carried over separately |
+| `FormatingAgent` root (`fef792d`) | `latex-compiler/`, `docker-compose.yml`, `.env.example` | copied from that commit |
+| `PlagiarismChecker` (no git history) | `similarity-service/` | original code first, then the M0 fixes and tests as separate commits |
+| `paper-orchestra` (`d9bae99`) | `third_party/paper-orchestra/` | selected files only — see its README |
+| broken `Sankalan/.git` (one orphaned commit) | tag `archive/prototype-2026-07-26` | kept for reference |
+
+---
+
+## Run
+
+```bash
+cp .env.example .env                  # infrastructure secrets (Postgres, MinIO)
+cp backend/.env.example backend/.env  # LLM API keys
+docker compose up -d --build
+```
+
+UI → http://localhost:3000 · API docs → http://localhost:8000/docs · MinIO console → http://localhost:9001
+
+Component-level instructions: [`backend/README.md`](backend/README.md),
+[`similarity-service/README.md`](similarity-service/README.md).
+
+> **Windows note:** if Windows Application Control blocks PyTorch DLLs, run the
+> similarity-service (and its model tests) in Docker or WSL.
+
+## Tests
+
+```bash
+cd backend && pytest                              # 200+ unit tests, no services needed
+cd similarity-service/backend && pytest           # unit tests; RUN_MODEL_TESTS=1 for the real SPECTER2 check
+```
+
+---
+
+## Conventions
+
+**Commits** follow [Conventional Commits](https://www.conventionalcommits.org/):
+`type(scope): summary`, where `type` ∈ `feat fix test docs chore refactor build ci` and
+`scope` is the top-level folder (`backend`, `frontend`, `similarity-service`, `latex-compiler`,
+`third-party`, `docs`, `repo`). One logical change per commit; the body says *why* and lists
+what changed. This log is the project's progress record.
+
+**Structure changes:** any commit that adds, moves or removes a top-level or `app/` folder also
+updates the tree above (status marker included).
+
+**Secrets** never go in the repo: `.env` files are git-ignored; only `.env.example` templates
+are committed.
