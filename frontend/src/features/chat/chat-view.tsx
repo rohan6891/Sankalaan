@@ -109,7 +109,7 @@ export function ChatView({ sessionId }: { sessionId: string }) {
           busy={running}
           placeholder={
             awaiting ? "Answer the agent's questions above to continue"
-              : hasPaper ? "Ask for changes, e.g. “use single column” — or press Enter to re-format"
+              : hasPaper ? "Ask for changes, e.g. “shorten the abstract to 150 words” or “use single column”"
               : "Attach your paper to begin"
           }
           toolbar={<JournalPicker value={journal} onChange={changeJournal} disabled={running} />}

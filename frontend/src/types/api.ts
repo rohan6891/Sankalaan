@@ -48,6 +48,16 @@ export interface Session {
 
 export type MessageRole = "user" | "assistant" | "event";
 
+/** One content change the agent made: exactly one part of the paper, before → after. */
+export interface ContentEdit {
+  title?: string; // e.g. "Edited the abstract", "Added a new section “Limitations” after …" (absent in older messages)
+  part: string; // e.g. "the abstract", "paragraph 2 of the “1 Introduction” section"
+  instruction: string;
+  before: string; // "" for something new
+  after: string; // "" for something removed
+  warnings?: string[]; // things to review: dropped or unknown citations, AI-written text, [TODO] placeholders
+}
+
 export interface ChatMessage {
   id: string;
   session_id: string;
@@ -59,6 +69,8 @@ export interface ChatMessage {
     validation?: { passed: boolean; errors: number; warnings: number };
     warnings?: string[];
     error?: boolean;
+    edits?: ContentEdit[];
+    unchanged?: boolean; // the message asked for nothing doable — no new version
     [key: string]: unknown;
   };
   created_at: string;

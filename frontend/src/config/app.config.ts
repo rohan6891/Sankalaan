@@ -14,7 +14,9 @@ const stripTrailingSlash = (url: string) => url.replace(/\/+$/, "");
 
 // ── Environment-specific (from .env.local) ───────────────────────────────
 // `||`, not `??`: an empty variable (e.g. an unset Docker build arg) means "use the default"
-const BACKEND_URL = stripTrailingSlash(process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000");
+// 127.0.0.1, not "localhost": browsers try HTTPS first when navigating to a host name (the PDF
+// iframe, download links), which a plain-HTTP backend answers with "invalid response"
+const BACKEND_URL = stripTrailingSlash(process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:8000");
 const BACKEND_WS_URL = stripTrailingSlash(
   process.env.NEXT_PUBLIC_BACKEND_WS_URL || BACKEND_URL.replace(/^http/, "ws"),
 );

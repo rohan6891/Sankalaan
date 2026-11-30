@@ -4,6 +4,7 @@ import { CircleHelp, Info, TriangleAlert } from "lucide-react";
 
 import { LogoMark } from "@/components/common/logo";
 import { RichText } from "@/components/common/rich-text";
+import { EditDiffs } from "@/features/chat/edit-diffs";
 import { VersionChip } from "@/features/chat/version-chip";
 import type { ChatMessage, DocumentVersion } from "@/types/api";
 
@@ -43,6 +44,7 @@ export function MessageItem({ message, versions }: Props) {
       <LogoMark className="mt-0.5 size-5" />
       <div className="min-w-0 flex-1 space-y-2.5">
         <RichText text={content} />
+        {data.edits && data.edits.length > 0 && <EditDiffs edits={data.edits} />}
         {data.questions && data.questions.length > 0 && (
           <ul className="space-y-1 text-xs text-muted-foreground">
             {data.questions.map((question) => (
