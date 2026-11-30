@@ -22,6 +22,7 @@ API Docs: https://api.semanticscholar.org/api-docs/graph
 import json
 import time
 import logging
+from functools import lru_cache
 
 import httpx
 from groq import Groq
@@ -32,8 +33,10 @@ from models import CandidatePaper
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-# ── Configure Groq Client ───────────────────────────────────────────────
-client = Groq(api_key=settings.GROQ_API_KEY)
+# ── Groq client: created on first use (importing this module needs no API key) ──
+@lru_cache(maxsize=1)
+def _client() -> Groq:
+    return Groq(api_key=settings.GROQ_API_KEY)
 
 # ── API Configuration ───────────────────────────────────────────────────
 _BASE_URL = "https://api.semanticscholar.org/graph/v1/paper/search"
@@ -97,7 +100,7 @@ def _distill_queries_via_groq(
         response = None
         for attempt in range(1, 4):
             try:
-                response = client.chat.completions.create(
+                response = _client().chat.completions.create(
                     model=settings.GROQ_MODEL,
                     messages=[
                         {"role": "system", "content": _QUERY_DISTILL_PROMPT},

@@ -41,8 +41,10 @@ Large Language Models (LLMs) are great at reading comprehension but too slow and
 
 ### 2. SPECTER2 (Hugging Face): The Semantic Mathematician
 To compare the distilled ideas against millions of papers, the system uses SPECTER2, an encoder model specifically trained by the Allen Institute for AI on academic citation graphs. 
-- **The Adapter:** By using the **Proximity Adapter** (`AdapterSetup`), the model is aggressively tuned to map papers that belong close together in the academic citation network to similar areas in the mathematical vector space. 
-- **The Context:** By dynamically prepending the paper's title to both the abstract and individual claims (`title [SEP] text`), the system perfectly recreates the contextual environment the model was trained on, allowing local cosine similarity math to align 1:1 with Semantic Scholar's massive pre-computed vector database.
+- **Two adapters:** the **proximity** adapter (`allenai/specter2`) embeds the paper as `title [SEP] abstract` for Tier 1 (paper ↔ paper); the **ad-hoc query** adapter (`allenai/specter2_adhoc_query`) embeds each short claim for Tier 2 (query ↔ paper).
+- **Same vector space as Semantic Scholar:** embeddings take the first (`[CLS]`) token, as in the SPECTER2 model card and Semantic Scholar's precomputed `specter_v2` vectors, so local vectors can be compared directly with the candidates' vectors.
+- **Self-exclusion:** a candidate with the same title as the uploaded paper (its published version or preprint) is left out and listed under "Excluded from comparison" in the report.
+- **Scope:** only abstracts and extracted claims are compared, so this is an idea-overlap / novelty signal, not passage-level plagiarism detection. Thresholds predate the pooling and adapter fixes and still need calibrating on a labelled set.
 
 ### 3. Final Adjudication (AI Reasoning)
 When the vector math flags a macro-abstract or micro-claim as highly similar (>80-85%), the system doesn't just return a number. It passes the flagged source text and the matched literature back to the LLM. The AI acts as a judge, explaining in human-readable text exactly *why* the math flagged the texts, pointing out the conceptual overlap.
@@ -118,6 +120,24 @@ You can adjust the engine's strictness directly in the `backend/.env` file:
 - `TIER1_THRESHOLD` (Default: `0.85`) - The cosine similarity requirement to flag a macro-level abstract overlap.
 - `TIER2_THRESHOLD` (Default: `0.80`) - The cosine similarity requirement to flag a specific extracted claim.
 - `REDIS_TTL_SECONDS` (Default: `900`) - Timeout safety net (15 minutes) for Celery payload statelessness.
+- `EXCLUDE_SELF_MATCHES` (Default: `true`) / `SELF_MATCH_TITLE_SIMILARITY` (Default: `0.90`) - Leave out candidates whose title matches the uploaded paper's.
+
+---
+
+## 🧪 Tests
+
+```bash
+cd backend
+./venv/Scripts/python -m pytest        # unit tests: no API keys, Redis or model needed
+```
+
+The torch-dependent unit test skips itself where torch can't load. On Windows machines where
+Application Control blocks torch's DLLs, run the tests in Linux (Docker). The real-model test
+downloads SPECTER2 (~440 MB) and calls the Semantic Scholar API, so it only runs when opted in:
+
+```bash
+RUN_MODEL_TESTS=1 python -m pytest tests/test_specter2_model.py -s
+```
 
 ---
 

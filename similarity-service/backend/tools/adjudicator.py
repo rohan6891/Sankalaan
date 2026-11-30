@@ -14,6 +14,7 @@ Flow:  flagged MatchResult → Groq API → MatchResult.ai_reasoning populated
 
 import json
 import logging
+from functools import lru_cache
 import time
 from copy import deepcopy
 
@@ -25,8 +26,10 @@ from models import MatchResult
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-# ── Configure Groq Client ───────────────────────────────────────────────
-client = Groq(api_key=settings.GROQ_API_KEY)
+# ── Groq client: created on first use (importing this module needs no API key) ──
+@lru_cache(maxsize=1)
+def _client() -> Groq:
+    return Groq(api_key=settings.GROQ_API_KEY)
 
 # ── System prompt for academic integrity adjudication ───────────────────
 _ADJUDICATION_SYSTEM_PROMPT = """
@@ -68,7 +71,7 @@ def _explain_single_match(match: MatchResult) -> MatchResult:
         response = None
         for attempt in range(1, 4):
             try:
-                response = client.chat.completions.create(
+                response = _client().chat.completions.create(
                     model=settings.GROQ_MODEL,
                     messages=[
                         {"role": "system", "content": _ADJUDICATION_SYSTEM_PROMPT},
@@ -126,17 +129,32 @@ def explain_matches(
 def judge_overall_novelty(
     tier1_matches: list[MatchResult],
     tier2_matches: list[MatchResult],
-) -> tuple[bool, str]:
+    candidates_checked: int,
+) -> tuple[bool | None, str]:
     """
-    Evaluate all matches and provide a final boolean and summary string on novelty.
+    Summarise the novelty assessment.
+
+    Returns (is_novel, judgement):
+      True  — nothing crossed the thresholds (worded as "no overlap found",
+              never as proof of novelty: only abstracts of the retrieved
+              papers were compared)
+      False — the LLM judged the flagged overlap to be high
+      None  — could not be determined (the LLM step failed / gave no verdict)
     """
     logger.info("🧠 Generating final AI judgement on novelty...")
     t1_flags = [m for m in tier1_matches if m.is_flagged]
     t2_flags = [m for m in tier2_matches if m.is_flagged]
 
+    if candidates_checked == 0:
+        return None, ("None of the retrieved papers had an abstract and embedding to compare "
+                      "against, so novelty could not be assessed.")
+
     if not t1_flags and not t2_flags:
         logger.info("✅ No flags found. Fast-pathing to NOVEL.")
-        return True, "No significant semantic overlap found. The abstract and claims appear to be completely novel."
+        return True, (
+            f"No abstract or claim overlap above the thresholds among the {candidates_checked} "
+            "retrieved papers. Only their abstracts were compared, so this is not proof of novelty."
+        )
 
     prompt = (
         f"Tier 1 (Macro Abstract) Flags: {len(t1_flags)}\n"
@@ -150,7 +168,7 @@ def judge_overall_novelty(
         response = None
         for attempt in range(1, 4):
             try:
-                response = client.chat.completions.create(
+                response = _client().chat.completions.create(
                     model=settings.GROQ_MODEL,
                     messages=[
                         {"role": "system", "content": _NOVELTY_SYSTEM_PROMPT},
@@ -168,12 +186,18 @@ def judge_overall_novelty(
                     raise
 
         result = json.loads(response.choices[0].message.content)
-        is_novel = result.get("is_novel", False)
-        judgement = result.get("final_judgement", "Analysis complete.")
-        
-        logger.info("✅ Final Judgement: %s", "NOVEL" if is_novel else "NOT NOVEL")
+        verdict = result.get("is_novel")
+        is_novel = verdict if isinstance(verdict, bool) else None
+        judgement = result.get("final_judgement") or "See the flagged matches below."
+
+        logger.info("✅ Final Judgement: %s",
+                    {True: "NOVEL", False: "NOT NOVEL", None: "UNDETERMINED"}[is_novel])
         return is_novel, judgement
         
     except Exception as e:
         logger.warning("⚠️ Groq novelty judgement failed: %s", e)
-        return False, "Unable to determine final novelty due to an AI processing error."
+        # an AI failure is not evidence of overlap: report "undetermined", not "not novel"
+        return None, (
+            f"Novelty could not be assessed automatically (AI step failed). "
+            f"{len(t1_flags) + len(t2_flags)} match(es) crossed the thresholds — review them below."
+        )

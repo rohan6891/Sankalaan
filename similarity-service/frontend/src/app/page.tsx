@@ -20,10 +20,19 @@ interface FinalReport {
   claims: string[];
   tier1_matches: MatchResult[];
   tier2_matches: MatchResult[];
-  is_novel: boolean;
+  /** true = no overlap above thresholds, false = high overlap, null = could not be determined */
+  is_novel: boolean | null;
   final_judgement: string;
+  candidates_checked?: number;
+  excluded_sources?: ExcludedSource[];
   status: "completed" | "error";
   error_message?: string;
+}
+
+interface ExcludedSource {
+  title: string;
+  url: string | null;
+  reason: string;
 }
 
 interface MatchResult {

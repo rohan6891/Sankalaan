@@ -28,10 +28,19 @@ interface FinalReport {
   claims: string[];
   tier1_matches: MatchResult[];
   tier2_matches: MatchResult[];
-  is_novel: boolean;
+  /** true = no overlap above thresholds, false = high overlap, null = could not be determined */
+  is_novel: boolean | null;
   final_judgement: string;
+  candidates_checked?: number;
+  excluded_sources?: ExcludedSource[];
   status: "completed" | "error";
   error_message?: string;
+}
+
+interface ExcludedSource {
+  title: string;
+  url: string | null;
+  reason: string;
 }
 
 interface ResultsDashboardProps {
@@ -56,23 +65,52 @@ export default function ResultsDashboard({ report, logs }: ResultsDashboardProps
     if (m.is_flagged) flaggedSourceTitles.add(m.matched_paper_title);
   });
   const uniqueFlaggedSources = flaggedSourceTitles.size;
+  const excluded = report.excluded_sources ?? [];
+
+  // ── Verdict: overlap / no overlap / undetermined ─────────────────────
+  const verdict =
+    report.is_novel === false
+      ? { label: "HIGH OVERLAP", banner: "border-red-200 bg-red-50/30", badge: "border-red-200 text-red-600 bg-red-50", text: "text-red-900" }
+      : report.is_novel === null
+        ? { label: "UNDETERMINED", banner: "border-amber-200 bg-amber-50/30", badge: "border-amber-200 text-amber-700 bg-amber-50", text: "text-amber-900" }
+        : { label: "NO HIGH OVERLAP", banner: "border-[var(--border-subtle)] bg-[var(--bg-card)]", badge: "border-[var(--border-subtle)] text-[var(--text-secondary)] bg-[var(--bg-secondary)]", text: "text-[var(--text-primary)]" };
 
   return (
     <div className="space-y-8 animate-slide-up" id="results-dashboard">
       
       {/* ── AI Final Verdict Banner ───────────────────────────────────── */}
-      <div className={`p-6 border rounded-lg shadow-sm ${report.is_novel ? 'border-[var(--border-subtle)] bg-[var(--bg-card)]' : 'border-red-200 bg-red-50/30'}`}>
+      <div className={`p-6 border rounded-lg shadow-sm ${verdict.banner}`}>
         <div className="flex items-center gap-3 mb-2">
           <div className="text-xs uppercase tracking-widest text-[var(--text-muted)] font-semibold">
             AI Verdict
           </div>
-          <div className={`text-[10px] px-2 py-0.5 border rounded uppercase tracking-wider font-semibold ${report.is_novel ? 'border-[var(--border-subtle)] text-[var(--text-secondary)] bg-[var(--bg-secondary)]' : 'border-red-200 text-red-600 bg-red-50'}`}>
-            {report.is_novel ? 'NOVEL' : 'HIGH OVERLAP'}
+          <div className={`text-[10px] px-2 py-0.5 border rounded uppercase tracking-wider font-semibold ${verdict.badge}`}>
+            {verdict.label}
           </div>
         </div>
-        <p className={`text-sm md:text-base leading-relaxed ${report.is_novel ? 'text-[var(--text-primary)]' : 'text-red-900'}`}>
+        <p className={`text-sm md:text-base leading-relaxed ${verdict.text}`}>
           {report.final_judgement}
         </p>
+        {excluded.length > 0 && (
+          <div className="mt-4 pt-3 border-t border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]">
+            <div className="font-semibold uppercase tracking-widest text-[10px] text-[var(--text-muted)] mb-1">
+              Excluded from comparison ({excluded.length})
+            </div>
+            <ul className="space-y-1">
+              {excluded.map((source, i) => (
+                <li key={i}>
+                  {source.url ? (
+                    <a href={source.url} target="_blank" rel="noopener noreferrer" className="underline">{source.title}</a>
+                  ) : (
+                    source.title
+                  )}
+                  {" — "}
+                  {source.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       {/* ── Minimal Summary Stats ──────────────────────────────────────── */}

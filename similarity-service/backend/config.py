@@ -27,11 +27,21 @@ class Settings(BaseSettings):
 
     # ── SPECTER2 Model ──────────────────────────────────────────────────
     SPECTER2_BASE_MODEL: str = "allenai/specter2_base"
-    SPECTER2_ADAPTER: str = "allenai/specter2"
+    SPECTER2_ADAPTER: str = "allenai/specter2"  # proximity adapter: paper ↔ paper (Tier 1)
+    # ad-hoc query adapter: short text (a claim) ↔ paper (Tier 2); see the SPECTER2 model card
+    SPECTER2_QUERY_ADAPTER: str = "allenai/specter2_adhoc_query"
 
     # ── Thresholds ──────────────────────────────────────────────────────
     TIER1_THRESHOLD: float = 0.85   # Macro: Abstract vs. Abstract
     TIER2_THRESHOLD: float = 0.80   # Micro: Claim vs. Abstract
+    # NOTE: both thresholds predate the pooling / adapter fixes and must be
+    # re-calibrated on a labelled evaluation set (plan milestone M7).
+
+    # ── Self-match exclusion ────────────────────────────────────────────
+    # Leave out candidates that are the uploaded paper itself (published
+    # version, preprint) — otherwise Tier 1 always flags it at ~99%.
+    EXCLUDE_SELF_MATCHES: bool = True
+    SELF_MATCH_TITLE_SIMILARITY: float = 0.90  # normalised-title similarity ratio
 
     # ── Semantic Scholar query limits ───────────────────────────────────
     SEARCH_LIMIT: int = 30  # Increased to 30 to cast a wider net for foundational papers

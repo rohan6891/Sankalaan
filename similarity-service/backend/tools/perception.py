@@ -11,6 +11,7 @@ Flow:  PDF bytes -> local text extraction -> Groq API -> ExtractionResult
 
 import json
 import logging
+from functools import lru_cache
 import time
 
 import fitz  # PyMuPDF
@@ -22,8 +23,10 @@ from models import ExtractionResult
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-# ── Configure Groq Client ───────────────────────────────────────────────
-client = Groq(api_key=settings.GROQ_API_KEY)
+# ── Groq client: created on first use (importing this module needs no API key) ──
+@lru_cache(maxsize=1)
+def _client() -> Groq:
+    return Groq(api_key=settings.GROQ_API_KEY)
 
 # ── System prompt for scientific data extraction ────────────────────────
 _EXTRACTION_SYSTEM_PROMPT = """
@@ -79,7 +82,7 @@ def extract_document(pdf_bytes: bytes) -> ExtractionResult:
         response = None
         for attempt in range(1, 4):
             try:
-                response = client.chat.completions.create(
+                response = _client().chat.completions.create(
                     model=settings.GROQ_MODEL,
                     messages=[
                         {"role": "system", "content": _EXTRACTION_SYSTEM_PROMPT},

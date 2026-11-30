@@ -3,12 +3,19 @@ vector_math.py — Tool 2: Local SPECTER2 Encoder & Cosine Math
 ===============================================================
 Handles all local machine learning inference and vector mathematics:
 
-  1. Loads the allenai/specter2_base model + allenai/specter2 proximity
-     adapter once per worker process (lazy singleton pattern).
-  2. Encodes text strings into 768-dimensional dense vectors on CPU.
+  1. Loads the allenai/specter2_base model with two adapters, once per
+     worker process (lazy singleton):
+       - "proximity"   (allenai/specter2)             paper  ↔ paper
+       - "adhoc_query" (allenai/specter2_adhoc_query) short query ↔ paper
+  2. Encodes text into 768-dimensional vectors on CPU, taking the first
+     ([CLS]) token of the last hidden state — the pooling used by the
+     SPECTER2 model card and by Semantic Scholar's precomputed
+     `specter_v2` embeddings, so local and remote vectors share one space.
   3. Computes cosine similarity between vector pairs.
-  4. Runs the dual-tier alignment (Macro + Micro) against candidate
-     paper embeddings from Semantic Scholar.
+  4. Runs the dual-tier alignment against candidate paper embeddings from
+     Semantic Scholar:
+       Tier 1 (Macro): "title [SEP] abstract" (proximity) vs. each candidate
+       Tier 2 (Micro): each claim (adhoc_query) vs. each candidate
 
 Mathematical foundation:
     Cosine Similarity = (A · B) / (||A|| × ||B||)
@@ -24,13 +31,16 @@ import torch
 from transformers import AutoTokenizer
 import adapters
 from adapters import AutoAdapterModel, AdapterSetup
-from decimal import Decimal, ROUND_HALF_UP
 
 from config import get_settings
 from models import CandidatePaper, MatchResult, MatchTier
+from tools.scoring import is_flagged, report_score
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+PROXIMITY = "proximity"      # paper ↔ paper (Tier 1)
+ADHOC_QUERY = "adhoc_query"  # short query ↔ paper (Tier 2)
 
 # ── Lazy-loaded model singleton ─────────────────────────────────────────
 _tokenizer: Optional[AutoTokenizer] = None
@@ -39,7 +49,7 @@ _model: Optional[AutoAdapterModel] = None
 
 def _load_specter2():
     """
-    Lazy-load SPECTER2 base model + proximity/retrieval adapter.
+    Lazy-load the SPECTER2 base model and both adapters.
     Called once per worker process, then cached in module globals.
     All inference runs strictly on CPU.
     """
@@ -50,19 +60,17 @@ def _load_specter2():
 
     logger.info("🔧 Loading SPECTER2 base model: %s", settings.SPECTER2_BASE_MODEL)
     _tokenizer = AutoTokenizer.from_pretrained(settings.SPECTER2_BASE_MODEL)
-    # 1. Load base model
     _model = AutoAdapterModel.from_pretrained(settings.SPECTER2_BASE_MODEL)
-
-    # 2. Init adapters
     adapters.init(_model)
 
-    # 3. Load the adapter
-    logger.info("🔧 Loading SPECTER2 adapter: %s", settings.SPECTER2_ADAPTER)
-    _model.load_adapter(settings.SPECTER2_ADAPTER, source="hf", load_as="proximity")
-    
-    _model.eval()  # Switch to inference mode (disables dropout, etc.)
+    logger.info("🔧 Loading SPECTER2 adapters: %s, %s",
+                settings.SPECTER2_ADAPTER, settings.SPECTER2_QUERY_ADAPTER)
+    _model.load_adapter(settings.SPECTER2_ADAPTER, source="hf", load_as=PROXIMITY)
+    _model.load_adapter(settings.SPECTER2_QUERY_ADAPTER, source="hf", load_as=ADHOC_QUERY)
 
-    logger.info("✅ SPECTER2 model + adapter ready (CPU-only)")
+    _model.eval()  # inference mode (disables dropout)
+
+    logger.info("✅ SPECTER2 model + adapters ready (CPU-only)")
     return _tokenizer, _model
 
 
@@ -71,45 +79,45 @@ def _load_specter2():
 # ═══════════════════════════════════════════════════════════════════════
 
 
-def encode_texts(texts: list[str]) -> list[np.ndarray]:
+def cls_pool(last_hidden_state: torch.Tensor) -> np.ndarray:
     """
-    Encode a batch of text strings into 768-dimensional SPECTER2 vectors.
-    Uses mean pooling of the last hidden state (standard SPECTER2 practice).
+    Take the first ([CLS]) token of each sequence: (batch, seq, dim) → (batch, dim).
+
+    This is how SPECTER2 embeddings are defined (model card) and how Semantic
+    Scholar computes `embedding.specter_v2`. Mean pooling (used previously)
+    gives vectors in a slightly different space, which made the cosine
+    thresholds meaningless.
+    """
+    return last_hidden_state[:, 0, :].detach().cpu().numpy()
+
+
+def encode_texts(texts: list[str], adapter: str = PROXIMITY) -> list[np.ndarray]:
+    """
+    Encode text strings into 768-dimensional SPECTER2 vectors.
 
     Args:
-        texts: List of text strings to encode.
+        texts:   Strings to encode. For papers use "title[SEP]abstract".
+        adapter: PROXIMITY for papers, ADHOC_QUERY for short queries/claims.
 
     Returns:
         List of NumPy arrays, each of shape (768,).
     """
+    if not texts:
+        return []
     tokenizer, model = _load_specter2()
-    vectors: list[np.ndarray] = []
 
-    for text in texts:
-        inputs = tokenizer(
-            text,
-            return_tensors="pt",
-            padding=True,
-            truncation=True,
-            max_length=512,
-        )
+    inputs = tokenizer(
+        texts,
+        return_tensors="pt",
+        padding=True,
+        truncation=True,
+        max_length=512,
+        return_token_type_ids=False,
+    )
+    with torch.no_grad(), AdapterSetup(adapter):
+        outputs = model(**inputs)
 
-        # Force the forward pass through the proximity adapter
-        with torch.no_grad(), AdapterSetup("proximity"):
-            outputs = model(**inputs)
-
-        # ── Mean pooling (masked) ───────────────────────────────────────
-        # Only pool over real tokens, not padding tokens.
-        attention_mask = inputs["attention_mask"]
-        token_embeddings = outputs.last_hidden_state  # (1, seq_len, 768)
-        mask_expanded = attention_mask.unsqueeze(-1).expand(token_embeddings.size()).float()
-        sum_embeddings = torch.sum(token_embeddings * mask_expanded, dim=1)
-        sum_mask = torch.clamp(mask_expanded.sum(dim=1), min=1e-9)
-        mean_pooled = (sum_embeddings / sum_mask).squeeze().numpy()
-
-        vectors.append(mean_pooled)
-
-    return vectors
+    return list(cls_pool(outputs.last_hidden_state))
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -121,10 +129,6 @@ def cosine_similarity(vec_a: np.ndarray, vec_b: np.ndarray) -> float:
     """
     Compute cosine similarity between two vectors:
         cos(A, B) = (A · B) / (||A|| × ||B||)
-
-    Args:
-        vec_a: First vector (typically the uploaded paper's embedding).
-        vec_b: Second vector (typically a candidate paper's embedding).
 
     Returns:
         Similarity score in [-1, 1]. Higher = more semantically similar.
@@ -153,23 +157,24 @@ def run_alignment(
     """
     Execute the two-tier semantic vector alignment:
 
-    Tier 1 (Macro): Uploaded abstract vs. every candidate's embedding.
-                    Flagged if cosine similarity ≥ 0.89 (89%).
+    Tier 1 (Macro): uploaded "title [SEP] abstract" (proximity adapter) vs.
+                    every candidate's embedding. Flagged if the score is
+                    ≥ settings.TIER1_THRESHOLD.
 
-    Tier 2 (Micro): Each claim vs. every candidate's embedding.
-                    Reports the closest match per claim.
-                    Flagged if cosine similarity ≥ 0.82 (82%).
+    Tier 2 (Micro): each claim (ad-hoc query adapter) vs. every candidate's
+                    embedding; reports the closest match per claim. Flagged
+                    if ≥ settings.TIER2_THRESHOLD.
 
     Args:
         title:      Extracted title from the uploaded paper.
         abstract:   Extracted abstract text from the uploaded paper.
-        claims:     List of novel claim strings from Gemini extraction.
-        candidates: Candidate papers with pre-computed SPECTER v2 embeddings.
+        claims:     Novel claim sentences from the LLM extraction.
+        candidates: Candidate papers with pre-computed SPECTER v2 embeddings
+                    (the uploaded paper itself already excluded).
 
     Returns:
         Tuple of (tier1_matches, tier2_matches) — lists of MatchResult.
     """
-    # ── Filter candidates with valid embeddings + abstracts ─────────────
     valid = [c for c in candidates if c.embedding and c.abstract]
     if not valid:
         logger.warning("⚠️ No candidates with valid embeddings for alignment")
@@ -181,19 +186,11 @@ def run_alignment(
     # ── TIER 1: Macro Abstract Check ────────────────────────────────────
     logger.info("── Tier 1: Macro Abstract-vs-Abstract ──")
     tokenizer, _ = _load_specter2()
-    macro_text = f"{title}{tokenizer.sep_token}{abstract}"
-    abstract_vec = encode_texts([macro_text])[0]
+    abstract_vec = encode_texts([f"{title}{tokenizer.sep_token}{abstract}"], PROXIMITY)[0]
     tier1_matches: list[MatchResult] = []
 
     for idx, candidate in enumerate(valid):
         score = cosine_similarity(abstract_vec, candidate_vectors[idx])
-        rounded_score = round(score, 4)
-        
-        # Match JS .toFixed(1) using Decimal ROUND_HALF_UP
-        val = Decimal(str(rounded_score)) * Decimal("100")
-        display_percent = float(val.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
-        is_flagged = display_percent >= (settings.TIER1_THRESHOLD * 100)
-
         tier1_matches.append(
             MatchResult(
                 source_text=abstract,
@@ -201,8 +198,8 @@ def run_alignment(
                 matched_paper_title=candidate.title,
                 matched_paper_abstract=candidate.abstract,
                 matched_paper_url=candidate.url,
-                similarity_score=round(score, 4),
-                is_flagged=is_flagged,
+                similarity_score=report_score(score),
+                is_flagged=is_flagged(score, settings.TIER1_THRESHOLD),
                 ai_reasoning=None,
             )
         )
@@ -213,40 +210,25 @@ def run_alignment(
 
     # ── TIER 2: Micro Claim Check ───────────────────────────────────────
     logger.info("── Tier 2: Micro Claim-vs-Abstract ──")
-    tokenizer, _ = _load_specter2()
-    claim_texts_with_title = [f"{title}{tokenizer.sep_token}{claim}" for claim in claims]
-    claim_vectors = encode_texts(claim_texts_with_title)
+    claim_vectors = encode_texts(claims, ADHOC_QUERY)
     tier2_matches: list[MatchResult] = []
 
-    for claim_idx, (claim_text, claim_vec) in enumerate(zip(claims, claim_vectors)):
-        # Find the single closest candidate for each claim
-        best_score = -1.0
-        best_candidate: Optional[CandidatePaper] = None
-
-        for cand_idx, candidate in enumerate(valid):
-            score = cosine_similarity(claim_vec, candidate_vectors[cand_idx])
-            if score > best_score:
-                best_score = score
-                best_candidate = candidate
-
-        if best_candidate is not None:
-            rounded_best_score = round(best_score, 4)
-            val = Decimal(str(rounded_best_score)) * Decimal("100")
-            display_percent = float(val.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
-            is_flagged = display_percent >= (settings.TIER2_THRESHOLD * 100)
-            
-            tier2_matches.append(
-                MatchResult(
-                    source_text=claim_text,
-                    source_type=MatchTier.MICRO,
-                    matched_paper_title=best_candidate.title,
-                    matched_paper_abstract=best_candidate.abstract,
-                    matched_paper_url=best_candidate.url,
-                    similarity_score=round(best_score, 4),
-                    is_flagged=is_flagged,
-                    ai_reasoning=None,
-                )
+    for claim_text, claim_vec in zip(claims, claim_vectors):
+        scores = [cosine_similarity(claim_vec, vec) for vec in candidate_vectors]
+        best_idx = int(np.argmax(scores))
+        best_score, best_candidate = scores[best_idx], valid[best_idx]
+        tier2_matches.append(
+            MatchResult(
+                source_text=claim_text,
+                source_type=MatchTier.MICRO,
+                matched_paper_title=best_candidate.title,
+                matched_paper_abstract=best_candidate.abstract,
+                matched_paper_url=best_candidate.url,
+                similarity_score=report_score(best_score),
+                is_flagged=is_flagged(best_score, settings.TIER2_THRESHOLD),
+                ai_reasoning=None,
             )
+        )
 
     flagged_t2 = sum(1 for m in tier2_matches if m.is_flagged)
     logger.info("   → %d flagged / %d total (threshold: %.0f%%)",

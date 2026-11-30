@@ -22,11 +22,11 @@ class UploadResponse(BaseModel):
 
 
 # ╭──────────────────────────────────────────────────────────────────────╮
-# │  Phase A: Gemini Extraction Result                                   │
+# │  Phase A: LLM Extraction Result                                      │
 # ╰──────────────────────────────────────────────────────────────────────╯
 
 class ExtractionResult(BaseModel):
-    """Structured output enforced via Gemini's responseSchema."""
+    """Structured output returned by the Groq extraction call (JSON mode)."""
     extracted_title: str = Field(
         ..., description="The exact title of the research paper."
     )
@@ -68,7 +68,7 @@ class MatchTier(str, Enum):
 
 class MatchResult(BaseModel):
     """A single flagged semantic overlap between the uploaded paper and
-    a discovered candidate paper, enriched with Gemini's reasoning."""
+    a discovered candidate paper, enriched with the LLM's reasoning."""
     source_text: str = Field(
         ..., description="The uploaded abstract (Tier 1) or specific claim (Tier 2)"
     )
@@ -84,7 +84,7 @@ class MatchResult(BaseModel):
     )
     ai_reasoning: str | None = Field(
         None,
-        description="2–3 sentence Gemini explanation of why the overlap exists",
+        description="2–3 sentence LLM explanation of why the overlap exists",
     )
 
 
@@ -92,13 +92,23 @@ class MatchResult(BaseModel):
 # │  Final Report Payload (published to Redis & streamed via SSE)        │
 # ╰──────────────────────────────────────────────────────────────────────╯
 
+class ExcludedSource(BaseModel):
+    """A candidate left out of the comparison, with the reason (shown to the user)."""
+    title: str
+    url: str | None = None
+    reason: str
+
+
 class FinalReport(BaseModel):
     """Complete analysis results published on the Redis channel upon
-    worker completion and consumed by the Next.js frontend."""
+    worker completion and consumed by the Next.js frontend.
+
+    Every field has a default so an error report can be built from the
+    task id and message alone (see telemetry.publish_error)."""
     task_id: str
-    extracted_title: str
-    extracted_abstract: str
-    claims: list[str]
+    extracted_title: str = ""
+    extracted_abstract: str = ""
+    claims: list[str] = Field(default_factory=list)
     tier1_matches: list[MatchResult] = Field(
         default_factory=list,
         description="Macro: Abstract-vs-Abstract overlap results",
@@ -107,11 +117,20 @@ class FinalReport(BaseModel):
         default_factory=list,
         description="Micro: Claim-vs-Abstract overlap results",
     )
-    is_novel: bool = Field(
-        ..., description="True if the AI judges the overall paper to be novel"
+    is_novel: bool | None = Field(
+        None,
+        description="True: no overlap above the thresholds; False: high overlap; "
+                    "None: could not be determined (no candidates, AI step failed, or error)",
     )
     final_judgement: str = Field(
-        ..., description="A 1-2 sentence AI summary of the paper's novelty"
+        "", description="A 1-2 sentence summary of the novelty assessment"
+    )
+    candidates_checked: int = Field(
+        0, description="Candidate papers actually compared (after exclusions)"
+    )
+    excluded_sources: list[ExcludedSource] = Field(
+        default_factory=list,
+        description="Candidates left out of the comparison, e.g. the uploaded paper itself",
     )
     status: Literal["completed", "error"] = "completed"
     error_message: str | None = None

@@ -35,7 +35,7 @@ def broadcast(task_id: str, message: str) -> None:
     Args:
         task_id:  UUIDv4 identifying the processing job.
         message:  Human-readable status string, e.g.
-                  "[Extracting Abstract and Claims via Gemini Single-Call...]"
+                  "[Extracting Abstract and Claims...]"
     """
     event = StreamEvent(event_type="status", data=message)
     _redis.publish(_channel(task_id), event.model_dump_json())
@@ -67,10 +67,11 @@ def publish_error(task_id: str, error_message: str) -> None:
     Publish an error report when the pipeline fails catastrophically.
     Ensures the SSE stream terminates cleanly with an error event.
     """
+    # FinalReport's other fields all have defaults, so this cannot fail validation
+    # (it used to raise inside the error handler, leaving the client waiting).
     error_report = FinalReport(
         task_id=task_id,
-        extracted_abstract="",
-        claims=[],
+        final_judgement="The analysis failed before it could finish.",
         status="error",
         error_message=error_message,
     )

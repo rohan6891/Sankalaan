@@ -35,6 +35,7 @@ from tools import (
     run_alignment,
     explain_matches,
     judge_overall_novelty,
+    exclude_self_matches,
 )
 
 logger = logging.getLogger(__name__)
@@ -84,8 +85,8 @@ def process_paper(self, task_id: str):
             )
         logger.info("[%s] Retrieved %d PDF bytes from Redis", task_id[:8], len(pdf_bytes))
 
-        # ── PHASE A: Gemini Cognitive Extraction ────────────────────────
-        broadcast(task_id, "[Extracting Abstract and Claims via Gemini Single-Call...]")
+        # ── PHASE A: LLM Cognitive Extraction ───────────────────────────
+        broadcast(task_id, "[Extracting Abstract and Claims...]")
         extraction = extract_document(pdf_bytes)
 
         broadcast(
@@ -106,6 +107,18 @@ def process_paper(self, task_id: str):
             f"[Candidate Retrieval Complete — {len(candidates)} unique papers discovered]"
         )
 
+        # ── Leave out the uploaded paper itself (published version / preprint) ──
+        excluded = []
+        if settings.EXCLUDE_SELF_MATCHES:
+            candidates, excluded = exclude_self_matches(
+                extraction.extracted_title, candidates, settings.SELF_MATCH_TITLE_SIMILARITY,
+            )
+            if excluded:
+                broadcast(
+                    task_id,
+                    f"[Excluded {len(excluded)} candidate(s) with the same title as the uploaded paper]",
+                )
+
         # ── Handle edge case: no candidates found ──────────────────────
         if not candidates:
             logger.warning("[%s] No candidates found — producing empty report", task_id[:8])
@@ -118,8 +131,10 @@ def process_paper(self, task_id: str):
                 claims=extraction.claims,
                 tier1_matches=[],
                 tier2_matches=[],
-                is_novel=True,
-                final_judgement="No candidate papers found — analysis complete. The paper appears entirely novel.",
+                is_novel=None,
+                final_judgement="No candidate papers were found to compare against, "
+                                "so novelty could not be assessed.",
+                excluded_sources=excluded,
                 status="completed",
             )
             publish_result(task_id, report)
@@ -149,7 +164,8 @@ def process_paper(self, task_id: str):
 
         # ── PHASE E: Final AI Judgement on Novelty ──────────────────────
         broadcast(task_id, "[Evaluating Overall Novelty...]")
-        is_novel, final_judgement = judge_overall_novelty(tier1_final, tier2_final)
+        candidates_checked = len(tier1_final)  # candidates with an abstract + embedding
+        is_novel, final_judgement = judge_overall_novelty(tier1_final, tier2_final, candidates_checked)
 
         broadcast(task_id, "[Pipeline Complete — Preparing Final Report...]")
 
@@ -163,12 +179,11 @@ def process_paper(self, task_id: str):
             tier2_matches=tier2_final,
             is_novel=is_novel,
             final_judgement=final_judgement,
+            candidates_checked=candidates_checked,
+            excluded_sources=excluded,
             status="completed",
         )
         publish_result(task_id, report)
-
-        # ── Clean up PDF bytes (no longer needed) ───────────────────────
-        _redis.delete(redis_key)
 
         logger.info("═" * 60)
         logger.info("✅ Pipeline complete for task: %s", task_id)
@@ -177,3 +192,7 @@ def process_paper(self, task_id: str):
     except Exception as e:
         logger.error("❌ Pipeline failed for task %s: %s", task_id, e, exc_info=True)
         publish_error(task_id, str(e))
+
+    finally:
+        # ── Clean up PDF bytes on success AND failure ───────────────────
+        _redis.delete(f"pdf:{task_id}")
