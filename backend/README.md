@@ -107,15 +107,19 @@ runs), **MinIO** (every stored file — private buckets, created at startup) and
 ## Run & test
 
 ```bash
-python -m venv venv && ./venv/Scripts/pip install -r requirements-dev.txt
+uv sync                                     # venv from uv.lock (Python 3.13, dev tools included)
 # Windows: psycopg's async driver (PostgreSQL checkpointer) needs a selector event loop
-./venv/Scripts/python -m uvicorn app.main:app --reload --loop asyncio:SelectorEventLoop
-./venv/Scripts/python -m pytest -v          # unit tests: in-process backends, no services needed
+uv run python -m uvicorn app.main:app --reload --loop asyncio:SelectorEventLoop
+uv run python -m pytest -v                  # unit tests: in-process backends, no services needed
 # integration tests against the compose services (each group skipped when its variable is unset;
 # use 127.0.0.1 — compose publishes ports on IPv4 loopback only, and "localhost" may try IPv6 first)
 export LATEX_SERVICE_URL=http://127.0.0.1:8080
 export TEST_DATABASE_URL=postgresql://<user>:<password>@127.0.0.1:5432/sankalan
 export TEST_MINIO_ENDPOINT=127.0.0.1:9000 TEST_MINIO_ACCESS_KEY=<user> TEST_MINIO_SECRET_KEY=<password>
-./venv/Scripts/python -m pytest
-./venv/Scripts/python -m pyflakes app tests
+uv run python -m pytest
+uv run ruff check .                         # lint (rules in the repo-root ruff.toml)
 ```
+
+From the repository root, `make test`, `make test-integration` and `make lint` do the same.
+Add or change a dependency in `pyproject.toml`, then run `make lock` (rewrites `uv.lock` and the
+generated `requirements.txt` that the Docker image installs).

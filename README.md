@@ -27,13 +27,15 @@ changes, update this tree in the same commit (see [Conventions](#conventions)).
 ```
 sankalan/
 ├── README.md                          ✅ this file — keep the tree current
+├── Makefile                           ✅ one command per task: install, lock, lint, typecheck, test, dev, build
+├── docker-compose.yml                 ✅ the whole app: UI, backend, compiler, similarity API + worker, Postgres, MinIO, Redis
+├── .env.example                       ✅ infrastructure secrets + host ports
+├── .python-version  .nvmrc            ✅ Python 3.13 · Node 24
+├── uv.toml  ruff.toml                 ✅ shared uv settings · shared lint rules
 ├── .gitignore  .gitattributes         ✅
 ├── .claude/launch.json                ✅ dev-server preview config
-├── docker-compose.yml                 ✅ Postgres, MinIO, compiler, backend, UI
-├── .env.example                       ✅ infrastructure secrets template
-├── Makefile                           🚧 Phase 0 — dev / test / lint / migrate shortcuts
 ├── THIRD_PARTY_NOTICES.md             ✅ attribution for vendored code
-├── .github/workflows/                 🚧 Phase 0 — ci.yml, evals.yml
+├── .github/workflows/                 🚧 Phase 0.3 — ci.yml, evals.yml
 │
 ├── DEVELOPMENT_PLAN.md                🔒 module-by-module build plan
 ├── docs/
@@ -47,6 +49,7 @@ sankalan/
 ├── libs/contracts/                    🚧 Phase 1/2 — versioned shared schemas: service DTOs + MessageBus commands/events
 │
 ├── backend/                           ✅ from FormatingAgent/backend (with git history) — core API + workflow
+│   ├── pyproject.toml  uv.lock        ✅ dependencies, locked (requirements.txt is generated from uv.lock for Docker)
 │   ├── alembic/                       🚧 Phase 0 — migrations (replace CREATE TABLE IF NOT EXISTS)
 │   ├── app/
 │   │   ├── main.py config.py container.py        ✅
@@ -65,16 +68,15 @@ sankalan/
 │   │   ├── humanisation/              🚧 Phase 6 — de-tex / re-tex, rewrite, quality checks
 │   │   ├── similarity/                🚧 Phase 2 — client for similarity-service
 │   │   └── observability/             🚧 Phase 0 — structured logs, LLM tracing, cost
-│   └── tests/                         ✅ mirrors app/ (259 tests)
+│   └── tests/                         ✅ mirrors app/
 │
-├── similarity-service/                ✅ from PlagiarismChecker (imported as-is, then refactored in Phase 1)
-│   ├── backend/                       ✅ today: FastAPI + Celery + SPECTER2 novelty engine (+ M0 fixes, tests)
-│   └── frontend/                      ✅ today: standalone Next.js UI (components move to frontend/ in Phase 8)
-│   # Phase 1 target: app/{api,segment,sources,fulltext,lexical,semantic,novelty}, tests/, Dockerfile
+├── similarity-service/                ✅ from PlagiarismChecker — refactored in Phase 1
+│   └── backend/                       ✅ FastAPI + Celery + SPECTER2 novelty engine; one image runs as API and worker
+│   # Phase 1 target: app/{api,segment,sources,fulltext,lexical,semantic,novelty}, tests/
 │
-├── latex-compiler/                    ✅ from FormatingAgent — TeX Live + pandoc service
+├── latex-compiler/                    ✅ from FormatingAgent — TeX Live + pandoc service (Python 3.11, Docker only)
 │
-├── frontend/                          ✅ from FormatingAgent/frontend (with git history) — Next.js workspace UI
+├── frontend/                          ✅ from FormatingAgent/frontend (with git history) — the application's only UI
 │   ├── src/features/                  ✅ sessions, chat, document, journals, workspace
 │   │   └── workflow/ decisions/ similarity/ review/ revision/ versions/   🚧 Phase 8
 │   └── e2e/                           🚧 Phase 8 — Playwright
@@ -94,19 +96,36 @@ sankalan/
 | `FormatingAgent/backend` (8 commits) | `backend/` | `git subtree add` — history preserved; its uncommitted work carried over in a separate commit |
 | `FormatingAgent/frontend` | `frontend/` | `git subtree add` — history preserved; uncommitted work carried over separately |
 | `FormatingAgent` root (`fef792d`) | `latex-compiler/`, `docker-compose.yml`, `.env.example` | copied from that commit |
-| `PlagiarismChecker` (no git history) | `similarity-service/` | original code first, then the M0 fixes and tests as separate commits |
+| `PlagiarismChecker` (no git history) | `similarity-service/` | original code first, then the M0 fixes and tests as separate commits; its standalone UI was later removed (single UI) |
 | `paper-orchestra` (`d9bae99`) | `third_party/paper-orchestra/` | selected files only — see its README |
 | broken `Sankalan/.git` (one orphaned commit) | tag `archive/prototype-2026-07-26` | kept for reference |
 
 ---
 
-## Run
+## Run — one command
 
 ```bash
-cp .env.example .env                  # infrastructure secrets (Postgres, MinIO)
-cp backend/.env.example backend/.env  # LLM API keys
-docker compose up -d --build
+cp .env.example .env                                                        # Postgres/MinIO secrets, host ports
+cp backend/.env.example backend/.env                                        # LLM API key
+cp similarity-service/backend/.env.example similarity-service/backend/.env  # Groq + Semantic Scholar keys
+docker compose up -d        # or: make dev
 ```
+
+That single command pulls every missing image, builds every missing one (exact versions from
+`uv.lock`, base images pinned by digest) and starts the whole application:
+
+| Service | Host URL / port | What |
+|---|---|---|
+| `frontend` | http://localhost:3000 | the UI |
+| `backend` | http://localhost:8000/docs | core API + Formatting Agent |
+| `similarity-api`, `similarity-worker` | http://localhost:8100/docs | novelty / plagiarism analysis (API + Celery worker, one image) |
+| `latex-compiler` | http://localhost:8080 | TeX Live + pandoc |
+| `postgres` · `minio` · `redis` | 5432 · 9000 (console 9001) · 6379 | data · files · similarity task queue |
+
+Host ports bind to `127.0.0.1` and can be changed in `.env`. After pulling new code, `make build`
+rebuilds the application images (the 4.5 GB `latex-compiler` image is rebuilt only on purpose:
+`docker compose build latex-compiler`). The compose project name stays `formatingagent`, so the
+existing Postgres/MinIO volumes are reused. `make down` stops everything.
 
 ### Environment variables
 
@@ -116,10 +135,9 @@ the git-ignored file in the second column and fill in the secrets.
 | Template | Copy to | Needed for | Must fill in |
 |---|---|---|---|
 | [`.env.example`](.env.example) | `.env` | docker compose (Postgres, MinIO, host ports) | `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD` (change ports if 3000/5432 are taken) |
-| [`backend/.env.example`](backend/.env.example) | `backend/.env` | core API (required file for compose) | the key of the active LLM provider (default Groq: `GROQ_API_KEY`); `DATABASE_URL` / `MINIO_*` only when running on the host |
-| [`frontend/.env.example`](frontend/.env.example) | `frontend/.env.local` | UI dev server | nothing (defaults to `http://127.0.0.1:8000`) |
-| [`similarity-service/backend/.env.example`](similarity-service/backend/.env.example) | `similarity-service/backend/.env` | plagiarism / novelty engine | `GROQ_API_KEY`; `SEMANTIC_SCHOLAR_API_KEY` recommended |
-| [`similarity-service/frontend/.env.example`](similarity-service/frontend/.env.example) | `similarity-service/frontend/.env.local` | standalone similarity UI | nothing |
+| [`backend/.env.example`](backend/.env.example) | `backend/.env` | core API (required by compose) | the key of the active LLM provider (default Groq: `GROQ_API_KEY`); `DATABASE_URL` / `MINIO_*` only when running on the host |
+| [`similarity-service/backend/.env.example`](similarity-service/backend/.env.example) | `similarity-service/backend/.env` | similarity API + worker (required by compose) | `GROQ_API_KEY`; `SEMANTIC_SCHOLAR_API_KEY` recommended |
+| [`frontend/.env.example`](frontend/.env.example) | `frontend/.env.local` | UI dev server on the host | nothing (defaults to `http://127.0.0.1:8000`) |
 | [`latex-compiler/.env.example`](latex-compiler/.env.example) | `latex-compiler/.env` | compiler container (optional) | nothing |
 
 Semantic Scholar pacing (`similarity-service`): `SEMANTIC_SCHOLAR_REQUEST_DELAY_SECONDS`
@@ -128,31 +146,30 @@ Semantic Scholar pacing (`similarity-service`): `SEMANTIC_SCHOLAR_REQUEST_DELAY_
 
 Backend application settings live in `backend/app/config.py`; override any of them per
 environment with `GROUP__FIELD` (e.g. `LLM__PROVIDER=openai`). Test-only variables
-(`TEST_DATABASE_URL`, `TEST_MINIO_*`, `LATEX_SERVICE_URL`, `RUN_MODEL_TESTS`) are set in the shell
-— see [Tests](#tests).
+(`TEST_DATABASE_URL`, `TEST_MINIO_*`, `LATEX_SERVICE_URL`, `RUN_MODEL_TESTS`) are set by
+`make test-integration` or in the shell.
 
-UI → http://localhost:3000 · API docs → http://localhost:8000/docs · MinIO console → http://localhost:9001
-(log in with `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`). Services start in dependency order and
-all host ports bind to `127.0.0.1`. The compose project name is still `formatingagent`, so the
-existing Postgres/MinIO volumes are reused.
+### Develop on the host
 
-Component-level instructions: [`backend/README.md`](backend/README.md),
-[`similarity-service/README.md`](similarity-service/README.md).
-
-### Develop one part on the host
+Tooling: [uv](https://docs.astral.sh/uv/), Node 24 (`.nvmrc`), Docker, GNU make
+(Windows: `winget install ezwinports.make`).
 
 ```bash
+make install                                         # venvs (Python 3.13) + node_modules, from the lock files
 docker compose up -d postgres minio latex-compiler   # infrastructure only
-cd backend && uvicorn app.main:app --reload --loop asyncio:SelectorEventLoop   # http://localhost:8000
-cd frontend && npm run dev                                                     # http://localhost:3000
+uv --directory backend run python -m uvicorn app.main:app --reload --loop asyncio:SelectorEventLoop
+npm --prefix frontend run dev
 ```
 
 Use `127.0.0.1`, not `localhost`, for service URLs: compose publishes on IPv4 loopback only, and
 browsers may try HTTPS on host names. On Windows the PostgreSQL checkpointer needs the selector
-event loop shown above.
+event loop shown above. Dependencies change through `pyproject.toml` + `make lock`, never by
+editing `requirements.txt` (it is generated).
 
-> **Windows note:** if Windows Application Control blocks PyTorch DLLs, run the
-> similarity-service (and its model tests) in Docker or WSL.
+> **Windows with Smart App Control:** use a python.org / Microsoft Store Python 3.13 (uv-managed
+> Python builds are blocked), run tools as `python -m …` (the make targets do), and run the
+> torch-based similarity code in Docker. A newly downloaded DLL can be blocked once on its first
+> load — rerun.
 
 ### Where data lives
 
@@ -161,6 +178,7 @@ event loop shown above.
 | Every file: original uploads (V1), each version's `.tex`, PDF, structured content, validation report | **MinIO** — buckets `papers` and `outputs`, key `sessions/{id}/v{n}/…` (private; served only through the API) |
 | Sessions, chat messages, version metadata | **PostgreSQL** |
 | Agent runs paused for the user's answers | **PostgreSQL** (LangGraph checkpointer) — survive restarts |
+| SPECTER2 model weights | Docker volume `hf_cache` (downloaded once by the similarity worker) |
 
 **Rotating credentials:** Postgres reads `POSTGRES_PASSWORD` only when its volume is first
 created. To change it later run
@@ -170,18 +188,13 @@ created. To change it later run
 ## Tests
 
 ```bash
-cd backend && pytest                              # unit tests; integration tests skip without services
-cd similarity-service/backend && pytest           # unit tests; RUN_MODEL_TESTS=1 for the real SPECTER2 check
+make test              # unit tests of every Python service — no services needed
+make lint typecheck    # ruff (shared ruff.toml) + eslint + TypeScript
+make test-integration  # backend against the running stack (make dev first); reads credentials from .env
 ```
 
-Integration tests run against the compose services when these are set (each group skips
-otherwise):
-
-```bash
-export LATEX_SERVICE_URL=http://127.0.0.1:8080
-export TEST_DATABASE_URL=postgresql://<user>:<password>@127.0.0.1:5432/sankalan
-export TEST_MINIO_ENDPOINT=127.0.0.1:9000 TEST_MINIO_ACCESS_KEY=<user> TEST_MINIO_SECRET_KEY=<password>
-```
+The real SPECTER2 check is opt-in: `RUN_MODEL_TESTS=1` with `SEMANTIC_SCHOLAR_API_KEY` set
+(on Windows, run it in Docker).
 
 The pre-migration codebases are kept locally in `old repos/` (git-ignored, not part of the repo).
 
