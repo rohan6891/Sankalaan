@@ -11,6 +11,8 @@ immutable version, and every validation result belongs to the exact version it c
 - Architecture: [`docs/architecture/`](docs/architecture/)
 - Implementation plan (phases, corrected flow, HITL points): [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)
 - Plagiarism checker status & plan: [`docs/PLAGIARISM_CHECKER_PLAN.md`](docs/PLAGIARISM_CHECKER_PLAN.md)
+- Engineering rules (LLD, boundaries, messaging, reproducibility): [`docs/ENGINEERING_GUIDELINES.md`](docs/ENGINEERING_GUIDELINES.md)
+- Architecture decisions: [`docs/adr/`](docs/adr/) — start with ADR 0001 (modular monolith now, RabbitMQ microservices later)
 
 ---
 
@@ -36,10 +38,11 @@ sankalan/
 │   ├── architecture/                  ✅ Sankalan 2.0 architecture PDF
 │   ├── IMPLEMENTATION_PLAN.md         ✅
 │   ├── PLAGIARISM_CHECKER_PLAN.md     ✅
-│   ├── adr/                           🚧 short records of key decisions
+│   ├── ENGINEERING_GUIDELINES.md      ✅ LLD rules every module follows
+│   ├── adr/                           ✅ architecture decision records (0001: modular monolith, message-ready)
 │   └── runbook.md                     🚧 Phase 9
 │
-├── libs/contracts/                    🚧 Phase 1 — shared Pydantic models (backend ↔ similarity-service)
+├── libs/contracts/                    🚧 Phase 1/2 — versioned shared schemas: service DTOs + MessageBus commands/events
 │
 ├── backend/                           ✅ from FormatingAgent/backend (with git history) — core API + workflow
 │   ├── alembic/                       🚧 Phase 0 — migrations (replace CREATE TABLE IF NOT EXISTS)
@@ -50,6 +53,7 @@ sankalan/
 │   │   ├── documents/ formatting/ journals/ versions/ storage/ llm/ db/ validation/ services/   ✅
 │   │   ├── auth/                      🚧 Phase 0 — users, tokens, owner checks
 │   │   ├── workflow/                  🚧 Phase 2 — parent graph, state, routing, nodes/
+│   │   ├── messaging/                 🚧 Phase 2 — MessageBus port + in-process adapter (RabbitMQ adapter later)
 │   │   ├── decisions/                 🚧 Phase 2 — generic human-in-the-loop decisions + audit trail
 │   │   ├── context/  knowledge/       🚧 Phase 2 — context builder, chunking + pgvector retrieval
 │   │   ├── requirements/              🚧 Phase 3 — guideline parser + conflict detector
@@ -78,7 +82,7 @@ sankalan/
 │                                         staged here until each is adapted into backend/ (see its README)
 │
 ├── evals/                             🚧 Phase 1/4/5 — datasets (papers, seeded plagiarism), runners, results
-└── infra/                             🚧 Phase 9 — production compose, reverse proxy, backups
+└── infra/                             🚧 Phase 9 — production compose, reverse proxy, backups (RabbitMQ when services split)
 ```
 
 ### Where each part came from
@@ -188,6 +192,10 @@ The pre-migration codebases are kept locally in `old repos/` (git-ignored, not p
 `scope` is the top-level folder (`backend`, `frontend`, `similarity-service`, `latex-compiler`,
 `third-party`, `docs`, `repo`). One logical change per commit; the body says *why* and lists
 what changed. This log is the project's progress record.
+
+**Code structure & design:** follow [`docs/ENGINEERING_GUIDELINES.md`](docs/ENGINEERING_GUIDELINES.md) —
+bounded contexts with ports & adapters, one composition root, versioned contracts, no hard-coded
+config, pinned dependencies.
 
 **Structure changes:** any commit that adds, moves or removes a top-level or `app/` folder also
 updates the tree above (status marker included).
