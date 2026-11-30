@@ -1,8 +1,16 @@
 # ── Pre-migration codebases, kept locally for reference (not part of this repo) ──
 /old repos/
 
-# ── Local working plan (personal; design docs stay in docs/) ──
+# ── Local development docs (plans, design notes) — never pushed ──
 /DEVELOPMENT_PLAN.md
+/docs/IMPLEMENTATION_PLAN.md
+/docs/PLAGIARISM_CHECKER_PLAN.md
+/docs/ENGINEERING_GUIDELINES.md
+/docs/adr/
+/docs/architecture/
+# coding-assistant instruction files
+AGENTS.md
+CLAUDE.md
 
 # ── Secrets ────────────────────────────────────────────────
 .env

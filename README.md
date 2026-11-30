@@ -8,17 +8,18 @@ novelty analysis → LLM-council review → targeted revision → optional human
 journal formatting → final validation → human approval. Every meaningful change creates an
 immutable version, and every validation result belongs to the exact version it checked.
 
-- Architecture: [`docs/architecture/`](docs/architecture/)
-- Implementation plan (phases, corrected flow, HITL points): [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)
-- Plagiarism checker status & plan: [`docs/PLAGIARISM_CHECKER_PLAN.md`](docs/PLAGIARISM_CHECKER_PLAN.md)
-- Engineering rules (LLD, boundaries, messaging, reproducibility): [`docs/ENGINEERING_GUIDELINES.md`](docs/ENGINEERING_GUIDELINES.md)
-- Architecture decisions: [`docs/adr/`](docs/adr/) — start with ADR 0001 (modular monolith now, RabbitMQ microservices later)
+**Architecture in brief:** a modular monolith built to be split into services later. Each
+bounded context (documents, journals, formatting, similarity, review, revision, workflow, …) sits
+behind ports & adapters, implementations are chosen in one composition root, and contexts talk
+through application services or a message-bus port (in-process today, RabbitMQ when scaling
+needs it). Heavy dependencies already run as separate services (`latex-compiler`,
+`similarity-service`).
 
 ---
 
 ## Folder structure
 
-Status: ✅ in the repo · 🚧 planned (created when its phase starts)
+Status: ✅ in the repo · 🚧 planned (created when its phase starts) · 🔒 local only (git-ignored, never pushed)
 
 Folders are created **as the implementation reaches them**, not up front. When the structure
 changes, update this tree in the same commit (see [Conventions](#conventions)).
@@ -34,13 +35,14 @@ sankalan/
 ├── THIRD_PARTY_NOTICES.md             ✅ attribution for vendored code
 ├── .github/workflows/                 🚧 Phase 0 — ci.yml, evals.yml
 │
-├── docs/                              ✅
-│   ├── architecture/                  ✅ Sankalan 2.0 architecture PDF
-│   ├── IMPLEMENTATION_PLAN.md         ✅
-│   ├── PLAGIARISM_CHECKER_PLAN.md     ✅
-│   ├── ENGINEERING_GUIDELINES.md      ✅ LLD rules every module follows
-│   ├── adr/                           ✅ architecture decision records (0001: modular monolith, message-ready)
-│   └── runbook.md                     🚧 Phase 9
+├── DEVELOPMENT_PLAN.md                🔒 module-by-module build plan
+├── docs/
+│   ├── architecture/                  🔒 architecture PDF
+│   ├── IMPLEMENTATION_PLAN.md         🔒 phases, corrected flow, HITL points
+│   ├── PLAGIARISM_CHECKER_PLAN.md     🔒 similarity-service status & plan
+│   ├── ENGINEERING_GUIDELINES.md      🔒 LLD rules every module follows
+│   ├── adr/                           🔒 architecture decision records
+│   └── runbook.md                     🚧 Phase 9 — operations guide (pushed)
 │
 ├── libs/contracts/                    🚧 Phase 1/2 — versioned shared schemas: service DTOs + MessageBus commands/events
 │
@@ -193,8 +195,9 @@ The pre-migration codebases are kept locally in `old repos/` (git-ignored, not p
 `third-party`, `docs`, `repo`). One logical change per commit; the body says *why* and lists
 what changed. This log is the project's progress record.
 
-**Code structure & design:** follow [`docs/ENGINEERING_GUIDELINES.md`](docs/ENGINEERING_GUIDELINES.md) —
-bounded contexts with ports & adapters, one composition root, versioned contracts, no hard-coded
+**Code structure & design:** bounded contexts with ports & adapters, imports only through a
+context's public `__init__.py`, one composition root (`container.py`), extend by registration,
+versioned contracts for anything crossing a boundary, idempotent message handlers, no hard-coded
 config, pinned dependencies.
 
 **Structure changes:** any commit that adds, moves or removes a top-level or `app/` folder also
