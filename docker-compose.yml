@@ -1,13 +1,30 @@
-# Sankalan 2.0 — Formatting Agent stack
+# Sankalan 2.0 — the whole application in containers.
 #
-#   docker compose up -d --build    UI http://localhost:3000 · API http://localhost:8000/docs
+#   docker compose up -d     (or: make dev) — pulls missing images, builds missing ones, starts all
+#   UI http://localhost:3000 · API http://localhost:8000/docs · similarity API http://localhost:8100/docs
 #
-# Secrets: ./.env (copy .env.example) for the infrastructure, backend/.env for
-# the LLM API keys. Every stored file goes to MinIO (private buckets, served
-# only through the API); sessions, versions and paused agent runs to
-# PostgreSQL. Host ports bind to 127.0.0.1 only.
+# Secrets: ./.env (copy .env.example) for the infrastructure, backend/.env and
+# similarity-service/backend/.env for API keys. Every stored file goes to MinIO
+# (private buckets, served only through the API); sessions, versions and paused
+# agent runs to PostgreSQL. Host ports bind to 127.0.0.1 only. All images are
+# pinned by digest; locally built images install exact versions from uv.lock.
 
+# Kept from the first stack so the existing Postgres/MinIO volumes are reused.
 name: formatingagent
+
+# Shared by the similarity API and worker: one image, two roles.
+x-similarity: &similarity
+  build: ./similarity-service/backend
+  env_file:
+    - ./similarity-service/backend/.env  # GROQ_API_KEY, SEMANTIC_SCHOLAR_API_KEY, ...
+  environment:
+    REDIS_URL: redis://redis:6379/0
+    CELERY_BROKER_URL: redis://redis:6379/1
+    CELERY_RESULT_BACKEND: redis://redis:6379/1
+  depends_on:
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
 
 services:
   frontend:
@@ -64,7 +81,7 @@ services:
     restart: unless-stopped
 
   postgres:
-    image: postgres:15-alpine
+    image: postgres:15-alpine@sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81  # postgres:15-alpine, pinned
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
@@ -81,7 +98,7 @@ services:
     restart: unless-stopped
 
   minio:
-    image: cgr.dev/chainguard/minio:latest
+    image: cgr.dev/chainguard/minio@sha256:0f95aa412a12351a95bb43c3b54b66440eb0aa022bb3f3458942678a489e915b  # chainguard minio, pinned
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set in .env}
@@ -99,6 +116,36 @@ services:
     restart: unless-stopped
     # buckets are created — and kept private — by the backend at startup
 
+  # ── Similarity service: novelty / plagiarism analysis ───────────────────
+  similarity-api:
+    <<: *similarity
+    ports:
+      - "127.0.0.1:${SIMILARITY_PORT:-8100}:8000"
+
+  similarity-worker:
+    <<: *similarity
+    command: ["celery", "-A", "celery_app", "worker", "--loglevel=info", "--pool=solo"]
+    volumes:
+      - hf_cache:/cache/huggingface  # SPECTER2 weights, downloaded once
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A celery_app inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe  # redis:7-alpine, pinned
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"  # for running the similarity service on the host
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   minio_data:
+  hf_cache:
