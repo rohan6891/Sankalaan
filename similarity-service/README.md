@@ -121,6 +121,10 @@ You can adjust the engine's strictness directly in the `backend/.env` file:
 - `TIER2_THRESHOLD` (Default: `0.80`) - The cosine similarity requirement to flag a specific extracted claim.
 - `REDIS_TTL_SECONDS` (Default: `900`) - Timeout safety net (15 minutes) for Celery payload statelessness.
 - `EXCLUDE_SELF_MATCHES` (Default: `true`) / `SELF_MATCH_TITLE_SIMILARITY` (Default: `0.90`) - Leave out candidates whose title matches the uploaded paper's.
+- `SEMANTIC_SCHOLAR_REQUEST_DELAY_SECONDS` (Default: `1.1`) - Minimum gap between any two Semantic Scholar requests (retries included). An API key allows 1 request/second, so keep it above `1.0`.
+- `SEMANTIC_SCHOLAR_MAX_RETRIES` (Default: `5`) / `SEMANTIC_SCHOLAR_RETRY_BACKOFF_SECONDS` (Default: `3.0`) - On HTTP 429, retry up to this many attempts, waiting backoff × attempt seconds before each retry.
+
+`backend/.env.example` lists every variable the backend reads.
 
 ---
 

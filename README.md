@@ -102,6 +102,29 @@ cp backend/.env.example backend/.env  # LLM API keys
 docker compose up -d --build
 ```
 
+### Environment variables
+
+Every component has a committed `.env.example` listing **all** variables it reads. Copy it to
+the git-ignored file in the second column and fill in the secrets.
+
+| Template | Copy to | Needed for | Must fill in |
+|---|---|---|---|
+| [`.env.example`](.env.example) | `.env` | docker compose (Postgres, MinIO, host ports) | `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD` (change ports if 3000/5432 are taken) |
+| [`backend/.env.example`](backend/.env.example) | `backend/.env` | core API (required file for compose) | the key of the active LLM provider (default Groq: `GROQ_API_KEY`); `DATABASE_URL` / `MINIO_*` only when running on the host |
+| [`frontend/.env.example`](frontend/.env.example) | `frontend/.env.local` | UI dev server | nothing (defaults to `http://127.0.0.1:8000`) |
+| [`similarity-service/backend/.env.example`](similarity-service/backend/.env.example) | `similarity-service/backend/.env` | plagiarism / novelty engine | `GROQ_API_KEY`; `SEMANTIC_SCHOLAR_API_KEY` recommended |
+| [`similarity-service/frontend/.env.example`](similarity-service/frontend/.env.example) | `similarity-service/frontend/.env.local` | standalone similarity UI | nothing |
+| [`latex-compiler/.env.example`](latex-compiler/.env.example) | `latex-compiler/.env` | compiler container (optional) | nothing |
+
+Semantic Scholar pacing (`similarity-service`): `SEMANTIC_SCHOLAR_REQUEST_DELAY_SECONDS`
+(default `1.1` — minimum gap between any two requests; a key allows 1 request/second),
+`SEMANTIC_SCHOLAR_MAX_RETRIES` and `SEMANTIC_SCHOLAR_RETRY_BACKOFF_SECONDS` (HTTP 429 handling).
+
+Backend application settings live in `backend/app/config.py`; override any of them per
+environment with `GROUP__FIELD` (e.g. `LLM__PROVIDER=openai`). Test-only variables
+(`TEST_DATABASE_URL`, `TEST_MINIO_*`, `LATEX_SERVICE_URL`, `RUN_MODEL_TESTS`) are set in the shell
+— see [Tests](#tests).
+
 UI → http://localhost:3000 · API docs → http://localhost:8000/docs · MinIO console → http://localhost:9001
 (log in with `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`). Services start in dependency order and
 all host ports bind to `127.0.0.1`. The compose project name is still `formatingagent`, so the

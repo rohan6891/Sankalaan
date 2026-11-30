@@ -51,6 +51,9 @@ services:
 
   latex-compiler:
     build: ./latex-compiler
+    env_file:
+      - path: ./latex-compiler/.env  # optional overrides (PANDOC_PATH, MAX_TIMEOUT_SECONDS)
+        required: false
     ports:
       - "127.0.0.1:${COMPILER_PORT:-8080}:8080"  # for running the backend / integration tests on the host
     healthcheck:
