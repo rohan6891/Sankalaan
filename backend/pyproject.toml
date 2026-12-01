@@ -22,8 +22,10 @@ dependencies = [
     "langchain-anthropic>=0.2.0",
     "langchain-google-genai>=2.0.0",
     # ── Database & storage ──
-    "psycopg[binary]>=3.2",
-    "asyncpg>=0.30.0",
+    "sqlalchemy[asyncio]>=2.0",  # ORM for the workspace tables
+    "alembic>=1.13",             # schema migrations
+    "asyncpg>=0.30.0",           # async Postgres driver used by SQLAlchemy
+    "psycopg[binary]>=3.2",      # used by LangGraph's PostgreSQL checkpointer
     "boto3>=1.35.0",
     # ── Utilities & document extraction ──
     "python-dotenv>=1.0.0",
