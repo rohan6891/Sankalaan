@@ -1,6 +1,9 @@
 # ── Pre-migration codebases, kept locally for reference (not part of this repo) ──
 /old repos/
 
+# ── Local database backups (pg_dump) ──
+/backups/
+
 # ── Local development docs (plans, design notes) — never pushed ──
 /DEVELOPMENT_PLAN.md
 /docs/IMPLEMENTATION_PLAN.md

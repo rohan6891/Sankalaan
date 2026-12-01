@@ -12,9 +12,11 @@ UIS         := frontend
 POSTGRES_PORT ?= 5432
 MINIO_PORT    ?= 9000
 COMPILER_PORT ?= 8080
+# The compose Postgres as seen from the host (credentials from .env, never printed)
+HOST_DATABASE_URL = postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@127.0.0.1:$(POSTGRES_PORT)/$(POSTGRES_DB)
 
 .DEFAULT_GOAL := help
-.PHONY: help install lock lint typecheck test test-integration check dev build down ps logs
+.PHONY: help install lock lint typecheck test test-integration check migrate migrate-host migration db-check dev build down ps logs
 
 help:
 	@echo Sankalan tasks:
@@ -25,6 +27,9 @@ help:
 	@echo - make test: unit tests of every Python service, no services needed
 	@echo - make test-integration: backend tests against the running stack, run make dev first
 	@echo - make check: lint, typecheck and test
+	@echo - make migrate: apply database migrations, also runs automatically on make dev
+	@echo - make migration name="what changed": generate a migration from the table models
+	@echo - make db-check: fail if the table models and the migrations disagree
 	@echo - make dev: start the docker compose stack, building images only if missing
 	@echo - make build: rebuild the application images, not the large latex-compiler
 	@echo - make down, make ps, make logs: stop, list or follow the stack
@@ -53,17 +58,34 @@ test-integration: export TEST_DATABASE_URL = postgresql://$(POSTGRES_USER):$(POS
 test-integration: export TEST_MINIO_ENDPOINT = 127.0.0.1:$(MINIO_PORT)
 test-integration: export TEST_MINIO_ACCESS_KEY = $(MINIO_ROOT_USER)
 test-integration: export TEST_MINIO_SECRET_KEY = $(MINIO_ROOT_PASSWORD)
-test-integration:
+test-integration: migrate-host
 	uv --directory backend run --frozen python -m pytest -q -rs
 
 check: lint typecheck test
+
+# ── Database migrations (Alembic) ─────────────────────────────────────────
+migrate:
+	docker compose run --rm migrate
+
+migrate-host: export DATABASE_URL = $(HOST_DATABASE_URL)
+migrate-host:
+	uv --directory backend run --frozen python -m app.db.migrate
+
+migration: export DATABASE_URL = $(HOST_DATABASE_URL)
+migration:
+	$(if $(name),,$(error Usage: make migration name="what changed"))
+	uv --directory backend run --frozen python -m alembic revision --autogenerate -m "$(name)"
+
+db-check: export DATABASE_URL = $(HOST_DATABASE_URL)
+db-check: migrate-host
+	uv --directory backend run --frozen python -m alembic check
 
 # ── Docker stack ──────────────────────────────────────────────────────────
 dev:
 	docker compose up -d
 
 build:
-	docker compose build backend frontend similarity-api similarity-worker
+	docker compose build backend migrate frontend similarity-api similarity-worker
 
 down:
 	docker compose down

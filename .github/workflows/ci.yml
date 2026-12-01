@@ -2,7 +2,8 @@
 #
 #   lint        ruff (every Python service) + eslint + TypeScript
 #   unit        pytest per Python service (no external services)
-#   integration backend tests against real Postgres + MinIO (docker compose)
+#   integration migrations + model/migration drift check, then backend tests
+#               against real Postgres + MinIO (docker compose)
 #   images      docker build of every application image (not pushed)
 #
 # The 4.5 GB latex-compiler image and its integration tests run in compiler.yml.
@@ -107,6 +108,8 @@ jobs:
         run: docker compose up -d --wait postgres minio
       - name: Install dependencies (from uv.lock)
         run: uv --directory backend sync --frozen
+      - name: Migrate the database and check the models match the migrations
+        run: make db-check
       - name: Integration tests
         run: |
           set -o pipefail

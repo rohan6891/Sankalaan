@@ -11,6 +11,9 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY app ./app
+# database migrations (run by the compose `migrate` service: python -m app.db.migrate)
+COPY alembic.ini ./
+COPY alembic ./alembic
 RUN useradd --create-home --uid 10001 sankalan
 USER sankalan
 

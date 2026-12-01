@@ -42,6 +42,22 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # One-shot: brings the database to the latest schema, then exits. The backend
+  # starts only after it succeeds, so migrations run once — not in every replica.
+  migrate:
+    build: ./backend
+    command: ["python", "-m", "app.db.migrate"]
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:?set in .env}:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/${POSTGRES_DB:?set in .env}
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   backend:
     build: ./backend
     env_file:
@@ -58,8 +74,8 @@ services:
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       minio:
         condition: service_healthy
       latex-compiler:
