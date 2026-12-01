@@ -94,6 +94,8 @@ class DatabaseSettings(BaseModel):
     backend: Literal["memory", "postgres"] = "postgres"  # memory: tests / throwaway runs
     pool_min_size: int = 1
     pool_max_size: int = 10
+    # refuse to start unless the database is at the migration revision the code expects
+    verify_schema: bool = True
 
 
 class StorageBuckets(BaseModel):

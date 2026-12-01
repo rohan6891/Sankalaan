@@ -20,16 +20,17 @@ def _build_memory(settings: Settings) -> WorkspaceRepository:
 
 
 def _build_postgres(settings: Settings) -> WorkspaceRepository:
-    from app.db.postgres import PostgresRepository
+    from app.db.sql.repository import SqlRepository
 
     if not settings.database_url:
         raise ValueError(
             "Database backend is 'postgres' but DATABASE_URL is not set in backend/.env."
         )
-    return PostgresRepository(
+    return SqlRepository(
         database_url=settings.database_url.get_secret_value(),
         pool_min_size=settings.database.pool_min_size,
         pool_max_size=settings.database.pool_max_size,
+        verify_schema=settings.database.verify_schema,
     )
 
 

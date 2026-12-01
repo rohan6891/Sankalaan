@@ -1,6 +1,7 @@
 """
-One contract, every implementation: the memory and PostgreSQL repositories
-must behave identically. PostgreSQL runs when TEST_DATABASE_URL is set:
+One contract, every implementation: the memory and PostgreSQL (SQLAlchemy)
+repositories must behave identically. PostgreSQL runs when TEST_DATABASE_URL
+is set and the database is migrated (`make test-integration` does both):
 
     TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/sankalan pytest tests/db
 """
@@ -22,9 +23,9 @@ async def repo(request):
     else:
         if not DATABASE_URL:
             pytest.skip("TEST_DATABASE_URL not set")
-        from app.db.postgres import PostgresRepository
+        from app.db.sql.repository import SqlRepository
 
-        repository = PostgresRepository(DATABASE_URL)
+        repository = SqlRepository(DATABASE_URL)
     await repository.initialize()
     created: list[str] = []
     repository.created = created  # sessions to clean up
