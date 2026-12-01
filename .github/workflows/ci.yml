@@ -1,0 +1,145 @@
+# CI — runs on every push to master and every pull request.
+#
+#   lint        ruff (every Python service) + eslint + TypeScript
+#   unit        pytest per Python service (no external services)
+#   integration backend tests against real Postgres + MinIO (docker compose)
+#   images      docker build of every application image (not pushed)
+#
+# The 4.5 GB latex-compiler image and its integration tests run in compiler.yml.
+# Third-party actions are pinned to commit SHAs (tag in the trailing comment).
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.11.16"
+
+jobs:
+  lint:
+    name: Lint & type check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install linters and UI dependencies
+        run: |
+          uv --directory backend sync --frozen
+          npm --prefix frontend ci
+      - name: Lint
+        run: make lint
+      - name: Type check
+        run: make typecheck
+
+  unit:
+    name: Unit tests (${{ matrix.service }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [backend, similarity-service/backend]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: ${{ matrix.service }}/uv.lock
+      - name: Install dependencies (from uv.lock)
+        run: uv --directory ${{ matrix.service }} sync --frozen
+      - name: Test
+        run: uv --directory ${{ matrix.service }} run --frozen python -m pytest -q -rs
+
+  integration:
+    name: Integration tests (Postgres + MinIO)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Environment files from the committed templates (throwaway CI credentials)
+        run: |
+          cp .env.example .env
+          cp backend/.env.example backend/.env
+          cp similarity-service/backend/.env.example similarity-service/backend/.env
+      - name: Start Postgres and MinIO
+        run: docker compose up -d --wait postgres minio
+      - name: Install dependencies (from uv.lock)
+        run: uv --directory backend sync --frozen
+      - name: Integration tests
+        run: make test-integration
+      - name: Service logs
+        if: failure()
+        run: docker compose logs postgres minio
+      - name: Stop services
+        if: always()
+        run: docker compose down -v
+
+  images:
+    name: Docker image (${{ matrix.image }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: backend
+            context: backend
+            build-args: ""
+          - image: frontend
+            context: frontend
+            build-args: NEXT_PUBLIC_BACKEND_URL=http://127.0.0.1:8000
+          - image: similarity
+            context: similarity-service/backend
+            build-args: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          build-args: ${{ matrix.build-args }}
+          push: false
+          tags: sankalan-${{ matrix.image }}:ci
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}

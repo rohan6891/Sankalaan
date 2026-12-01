@@ -1,5 +1,8 @@
 # Sankalan 2.0
 
+[![CI](https://github.com/rohan6891/Sankalaan/actions/workflows/ci.yml/badge.svg)](https://github.com/rohan6891/Sankalaan/actions/workflows/ci.yml)
+[![LaTeX compiler](https://github.com/rohan6891/Sankalaan/actions/workflows/compiler.yml/badge.svg)](https://github.com/rohan6891/Sankalaan/actions/workflows/compiler.yml)
+
 > Agents reason. Tools execute. The workflow coordinates.
 
 Sankalan takes a research paper plus journal and user requirements and runs it through a
@@ -35,7 +38,7 @@ sankalan/
 ├── .gitignore  .gitattributes         ✅
 ├── .claude/launch.json                ✅ dev-server preview config
 ├── THIRD_PARTY_NOTICES.md             ✅ attribution for vendored code
-├── .github/workflows/                 🚧 Phase 0.3 — ci.yml, evals.yml
+├── .github/workflows/                 ✅ ci.yml (lint, unit, integration, images) · compiler.yml (TeX Live image + tests)
 │
 ├── DEVELOPMENT_PLAN.md                🔒 module-by-module build plan
 ├── docs/
@@ -192,6 +195,16 @@ make test              # unit tests of every Python service — no services need
 make lint typecheck    # ruff (shared ruff.toml) + eslint + TypeScript
 make test-integration  # backend against the running stack (make dev first); reads credentials from .env
 ```
+
+### Continuous integration
+
+| Workflow | Runs on | Jobs |
+|---|---|---|
+| `ci.yml` | every push to `master`, every pull request | lint & type check · unit tests (backend, similarity-service) · integration tests against Postgres + MinIO · Docker build of backend, frontend, similarity images |
+| `compiler.yml` | changes to the compiler or the code that drives it, weekly, on demand | build the TeX Live image · compiler integration tests |
+
+CI uses the same `make` targets and lock files as local development; actions are pinned to
+commit SHAs.
 
 The real SPECTER2 check is opt-in: `RUN_MODEL_TESTS=1` with `SEMANTIC_SCHOLAR_API_KEY` set
 (on Windows, run it in Docker).
