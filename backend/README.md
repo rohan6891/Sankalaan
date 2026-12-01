@@ -43,7 +43,10 @@ app/
 │                    #   sessions · intake (upload → V1) · runs (agent) · versions (read/export/recompile)
 │                    #   runs execute as background tasks → run_events.py (per-session event broker)
 ├── storage/         # Artifact storage (local / MinIO) — never exposed as raw URLs
-├── db/              # Workspace repository: sessions, chat messages, versions (memory / Postgres)
+├── db/              # Workspace repository: sessions, chat messages, versions
+│   ├── base.py      #   WorkspaceRepository port; models.py = Pydantic records; memory.py = tests
+│   ├── sql/         #   PostgreSQL via SQLAlchemy: tables.py, repository.py, engine.py, schema.py
+│   └── migrate.py   #   python -m app.db.migrate — bring the database to the latest schema
 └── api/             # HTTP + WebSocket adapters (thin; no wiring, no globals)
     ├── routers/     #   one module per resource (see "API" below)
     └── errors.py    #   domain exceptions → {"detail", "error"} + HTTP status
@@ -118,6 +121,9 @@ export TEST_DATABASE_URL=postgresql://<user>:<password>@127.0.0.1:5432/sankalan
 export TEST_MINIO_ENDPOINT=127.0.0.1:9000 TEST_MINIO_ACCESS_KEY=<user> TEST_MINIO_SECRET_KEY=<password>
 uv run python -m pytest
 uv run ruff check .                         # lint (rules in the repo-root ruff.toml)
+uv run python -m app.db.migrate             # apply migrations (DATABASE_URL from .env)
+uv run python -m alembic revision --autogenerate -m "add users"   # after changing app/db/sql/tables.py
+uv run python -m alembic check              # models vs migrations
 ```
 
 From the repository root, `make test`, `make test-integration` and `make lint` do the same.

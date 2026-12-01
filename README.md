@@ -30,7 +30,7 @@ changes, update this tree in the same commit (see [Conventions](#conventions)).
 ```
 sankalan/
 ├── README.md                          ✅ this file — keep the tree current
-├── Makefile                           ✅ one command per task: install, lock, lint, typecheck, test, dev, build
+├── Makefile                           ✅ one command per task: install, lock, lint, typecheck, test, migrate, dev, build
 ├── docker-compose.yml                 ✅ the whole app: UI, backend, compiler, similarity API + worker, Postgres, MinIO, Redis
 ├── .env.example                       ✅ infrastructure secrets + host ports
 ├── .python-version  .nvmrc            ✅ Python 3.13 · Node 24
@@ -41,6 +41,7 @@ sankalan/
 ├── .github/workflows/                 ✅ ci.yml (lint, unit, integration, images) · compiler.yml (TeX Live image + tests)
 │
 ├── DEVELOPMENT_PLAN.md                🔒 module-by-module build plan
+├── backups/                           🔒 local pg_dump backups of the database
 ├── docs/
 │   ├── architecture/                  🔒 architecture PDF
 │   ├── IMPLEMENTATION_PLAN.md         🔒 phases, corrected flow, HITL points
@@ -53,12 +54,14 @@ sankalan/
 │
 ├── backend/                           ✅ from FormatingAgent/backend (with git history) — core API + workflow
 │   ├── pyproject.toml  uv.lock        ✅ dependencies, locked (requirements.txt is generated from uv.lock for Docker)
-│   ├── alembic/                       🚧 Phase 0 — migrations (replace CREATE TABLE IF NOT EXISTS)
+│   ├── alembic.ini  alembic/          ✅ database migrations (versions/0001_baseline = the original schema)
 │   ├── app/
 │   │   ├── main.py config.py container.py        ✅
 │   │   ├── api/routers/               ✅ (+ auth, workflow, decisions, reports 🚧)
 │   │   ├── agent/                     ✅ Formatting Agent (LangGraph) — embedded as a workflow subgraph
-│   │   ├── documents/ formatting/ journals/ versions/ storage/ llm/ db/ validation/ services/   ✅
+│   │   ├── documents/ formatting/ journals/ versions/ storage/ llm/ validation/ services/   ✅
+│   │   ├── db/                        ✅ repository port + memory impl; sql/ = SQLAlchemy tables, repository,
+│   │   │                                 schema-version check; migrate.py = `python -m app.db.migrate`
 │   │   ├── auth/                      🚧 Phase 0 — users, tokens, owner checks
 │   │   ├── workflow/                  🚧 Phase 2 — parent graph, state, routing, nodes/
 │   │   ├── messaging/                 🚧 Phase 2 — MessageBus port + in-process adapter (RabbitMQ adapter later)
@@ -182,6 +185,23 @@ editing `requirements.txt` (it is generated).
 | Sessions, chat messages, version metadata | **PostgreSQL** |
 | Agent runs paused for the user's answers | **PostgreSQL** (LangGraph checkpointer) — survive restarts |
 | SPECTER2 model weights | Docker volume `hf_cache` (downloaded once by the similarity worker) |
+| Database schema version | **PostgreSQL** table `alembic_version` (managed by Alembic) |
+
+### Database migrations
+
+The schema is owned by Alembic (`backend/alembic/`); the backend never creates tables.
+
+| Command | What it does |
+|---|---|
+| `make dev` | the one-shot `migrate` service brings the database to the latest schema, then the backend starts |
+| `make migrate` | the same on demand |
+| `make migration name="add users"` | change a table model in `backend/app/db/sql/tables.py`, then generate the migration from it (review the file before committing) |
+| `make db-check` | fails if the table models and the migrations disagree (also run in CI) |
+
+The backend refuses to start if the database is not at the revision the code expects. A
+database created before migrations existed is recognised and recorded as the baseline (`0001`)
+without changing its data. Back up first: `docker compose exec -T postgres sh -c 'pg_dump -U
+"$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/db.dump'` then `docker compose cp postgres:/tmp/db.dump backups/`.
 
 **Rotating credentials:** Postgres reads `POSTGRES_PASSWORD` only when its volume is first
 created. To change it later run
@@ -193,7 +213,8 @@ created. To change it later run
 ```bash
 make test              # unit tests of every Python service — no services needed
 make lint typecheck    # ruff (shared ruff.toml) + eslint + TypeScript
-make test-integration  # backend against the running stack (make dev first); reads credentials from .env
+make test-integration  # migrates, then backend tests against the running stack (make dev first); credentials from .env
+make db-check          # table models vs migrations
 ```
 
 ### Continuous integration
