@@ -78,7 +78,10 @@ jobs:
       - name: Install dependencies (from uv.lock)
         run: uv --directory ${{ matrix.service }} sync --frozen
       - name: Test
-        run: uv --directory ${{ matrix.service }} run --frozen python -m pytest -q -rs
+        run: |
+          set -o pipefail
+          uv --directory ${{ matrix.service }} run --frozen python -m pytest -q -rs | tee pytest.log
+          echo "**Unit tests (${{ matrix.service }}):** $(tail -n 1 pytest.log)" >> "$GITHUB_STEP_SUMMARY"
 
   integration:
     name: Integration tests (Postgres + MinIO)
@@ -105,7 +108,16 @@ jobs:
       - name: Install dependencies (from uv.lock)
         run: uv --directory backend sync --frozen
       - name: Integration tests
-        run: make test-integration
+        run: |
+          set -o pipefail
+          make test-integration | tee pytest.log
+          echo "**Integration tests:** $(tail -n 1 pytest.log)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail if the database or storage tests were skipped
+        run: |
+          if grep -E "TEST_DATABASE_URL not set|TEST_MINIO_ENDPOINT not set" pytest.log; then
+            echo "::error::Postgres/MinIO integration tests were skipped instead of run"
+            exit 1
+          fi
       - name: Service logs
         if: failure()
         run: docker compose logs postgres minio

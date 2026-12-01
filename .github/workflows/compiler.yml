@@ -73,9 +73,15 @@ jobs:
       - name: Compiler integration tests
         env:
           LATEX_SERVICE_URL: http://127.0.0.1:8080
-        run: >-
-          uv --directory backend run --frozen python -m pytest -q -rs
-          tests/formatting/test_integration_compiler.py tests/validation/test_integration_validation.py
+        run: |
+          set -o pipefail
+          uv --directory backend run --frozen python -m pytest -q -rs \
+            tests/formatting/test_integration_compiler.py tests/validation/test_integration_validation.py | tee pytest.log
+          echo "**Compiler integration tests:** $(tail -n 1 pytest.log)" >> "$GITHUB_STEP_SUMMARY"
+          if grep -E "latex-compiler not reachable" pytest.log; then
+            echo "::error::Compiler integration tests were skipped instead of run"
+            exit 1
+          fi
       - name: Compiler logs
         if: failure()
         run: docker logs latex-compiler
